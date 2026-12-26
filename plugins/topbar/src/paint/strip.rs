@@ -1,4 +1,4 @@
-//! Repaint the widgets in the last full frame without redrawing the other controls.
+//! Repaint the widgets, or the critter, in the last full frame without redrawing the other controls.
 
 use super::*;
 use super::surface::{bg_layer, composite_pixel};
@@ -33,7 +33,11 @@ pub(crate) unsafe fn invalidate_widgets(hwnd: HWND) {
 pub(super) unsafe fn repaint(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, cr: RECT, d: RECT, alpha: u8) -> bool {
     let (w, h) = (cr.right, cr.bottom);
     let (x, end, inset) = SLOT.get();
-    let (left, right) = super::scope::paint_span((w, h), [d.left, d.top, d.right, d.bottom], (strip_left(x), end));
+    let dirty = [d.left, d.top, d.right, d.bottom];
+    // the critter beside the Claude pill moves on its own too
+    let (cx, cw) = crate::island::critter_slot();
+    let critter = cw > 0 && super::scope::paint_span((w, h), dirty, (cx, cx + cw)) != (0, w);
+    let (left, right) = super::scope::paint_span((w, h), dirty, if critter { (cx, cx + cw) } else { (strip_left(x), end) });
     if (left, right) == (0, w) || crate::dim::amount(hwnd) > 0 { return false; } // only the full repaint darkens a dimmed bar
 
     let strip = RECT { left, right, ..cr };
@@ -43,7 +47,7 @@ pub(super) unsafe fn repaint(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, cr: 
         let _pm = winrust_common::dwrite::premultiplied_scope(!glass && alpha < 255);
         SetBkMode(dc, TRANSPARENT as i32);
         let old = SelectObject(dc, bar_fonts()[0]);
-        widgets::paint(dc, x, inset, h - inset);
+        if critter { crate::island::critter_bar(dc, h, HOT.get()) } else { widgets::paint(dc, x, inset, h - inset) }
         SelectObject(dc, old);
     };
     if glass {

@@ -123,6 +123,10 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         if tw > 0 && x >= tx && x < tx + tw {
             return TASKVIEW;
         }
+        let (cx, cw) = island::critter_slot();
+        if cw > 0 && x >= cx && x < cx + cw {
+            return CRITTER;
+        }
         let bx = mac::bell_x(&l);
         if mac::bell_w() > 0 && x >= bx && x < bx + mac::bell_w() {
             return BELL;

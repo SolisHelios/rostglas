@@ -190,7 +190,7 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         GEAR => l.gear_x + sc(GEAR_X.1 / 2),
         TRASH => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         TOOLS => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
-        SEARCH | TASKVIEW if mac_dock() => mac::lead_cx(h),
+        SEARCH | TASKVIEW | CRITTER if mac_dock() => mac::lead_cx(h),
         BELL => mac::bell_x(l) + mac::bell_w() / 2,
         SEARCH | TASKVIEW => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         CLOCK => (l.clock.0 + l.clock.1) / 2,

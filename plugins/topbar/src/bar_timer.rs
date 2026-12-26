@@ -7,6 +7,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
     match wp {
         _ if wp == DIM_TIMER => dim::tick(hwnd),
         _ if wp == 41 => mac::width_step(hwnd),
+        _ if wp == CRITTER_TIMER => island::critter_tick(),
         _ if wp == 43 => {
             KillTimer(hwnd, 43);
             island::behind_changed();
@@ -150,6 +151,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }
             if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
             refresh_status();
+            island::critter_tick();
             note_front();
             argus::poll(hwnd); // an Argus readings strip is taken over, followed, or given back here
             if widgets::poll() {

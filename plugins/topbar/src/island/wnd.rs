@@ -49,7 +49,7 @@ pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
     }
     let (w, hh, timer) = ST.with_borrow(|s| (sc(s.w as i32), sc(s.h as i32), s.timer_end != 0));
     let (has_media, rows) = (media().is_some(), mixer::count());
-    let (bh, top) = mixer::split(hh, has_media, rows);
+    let (bh, top) = mixer::split(hh, has_media);
     if !has_controls(bh) {
         return None;
     }

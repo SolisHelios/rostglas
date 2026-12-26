@@ -228,10 +228,10 @@ pub(crate) fn search() -> (i32, i32, bool) {
     }
 }
 
-/// The Task View button: its left edge and width (0 when it is switched off). It follows search.
+/// The Task View button: its left edge and width (0 when it is switched off). It follows search and the critter.
 pub(crate) fn taskview() -> (i32, i32) {
-    let (sx, sw, pill) = search();
-    (sx + sw + if pill { sc(6) } else { 0 }, if i18n::style::glass_cfg().taskview { small() } else { 0 })
+    let ((_, _, pill), (cx, cw)) = (search(), crate::island::critter_slot());
+    (cx + cw + if pill { sc(6) } else { 0 }, if i18n::style::glass_cfg().taskview { small() } else { 0 })
 }
 
 /// Where the first app's cell starts: after Start, search, Task View and a divider.
@@ -240,9 +240,9 @@ pub(crate) fn apps_x0() -> i32 {
     if tx + tw == pad() { pad() } else { tx + tw + divider_room() } // nothing before the apps: no divider either
 }
 
-/// The middle of search or Task View, along the bar (for their labels).
+/// The middle of search, the critter or Task View, along the bar (for their labels).
 pub(crate) fn lead_cx(h: i32) -> i32 {
-    let (x, w) = if h == SEARCH { let s = search(); (s.0, s.1) } else { taskview() };
+    let (x, w) = if h == SEARCH { let s = search(); (s.0, s.1) } else if h == CRITTER { crate::island::critter_slot() } else { taskview() };
     x + w / 2
 }
 

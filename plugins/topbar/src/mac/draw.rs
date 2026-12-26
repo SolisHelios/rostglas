@@ -48,6 +48,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         SelectObject(dc, f_txt);
         text(dc, t!("Спросить Claude", "Ask Claude", zh: "问 Claude", es: "Preguntar a Claude", tw: "詢問 Claude", fr: "Demander à Claude", de: "Claude fragen"), RECT { left: r.left + sc(34), right: r.right - sc(10), ..r }, pal().dim, DT_LEFT);
     }
+    crate::island::critter_bar(dc, h, hot);
     if n > 1 && apps_x0() > pad() {
         divider(dc, apps_x0() - divider_room() / 2, h);
     }

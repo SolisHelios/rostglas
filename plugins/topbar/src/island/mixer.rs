@@ -16,6 +16,7 @@ use winrust_common::audio::{default_device, dev_id};
 const MAX_ROWS: usize = 4;
 pub(super) const ROW_H: f32 = 26.0; // logical px
 pub(super) const ROWS_H: f32 = MAX_ROWS as f32 * ROW_H;
+pub(super) const BLOCK_H: f32 = 44.0; // Claude's critter and quota, between the content and the rows
 
 /// One program file that has audio sessions.
 #[derive(Clone, PartialEq)]
@@ -50,20 +51,18 @@ pub(super) fn count() -> usize {
     SHOWN.with_borrow(Vec::len)
 }
 
-/// The height today's content is laid out in: with rows under it, no more than the open island without them.
-pub(super) fn body(h: i32, has_media: bool, rows: usize) -> i32 {
-    if rows == 0 {
-        return h;
-    }
+/// Where the content of an open island `h` tall ends (no lower than the open island without what hangs under it), and
+/// where its volume rows hang: Claude's block lies between.
+pub(super) fn split(h: i32, has_media: bool) -> (i32, i32) {
     let base = if has_media { EXPANDED.1 } else { EXPANDED_IDLE.1 };
-    h.min(sc((base + if notch() { NOTCH_EXTRA } else { 0.0 }) as i32))
+    let bh = h.min(sc((base + if notch() { NOTCH_EXTRA } else { 0.0 }) as i32));
+    (bh, bh + sc(BLOCK_H as i32))
 }
 
-/// Where the content of an open island `h` tall ends, and where its volume rows hang: the quota line lies between.
-pub(super) fn split(h: i32, has_media: bool, apps: usize) -> (i32, i32) {
-    let line = quota::quota().is_some() as usize;
-    let bh = body(h, has_media, apps + line);
-    (bh, bh + line as i32 * sc(ROW_H as i32))
+/// Claude's block, under content `bh` tall.
+pub(super) fn block(w: i32, bh: i32) -> RECT {
+    let r = row(w, bh - sc(4));
+    RECT { bottom: r.top + sc(BLOCK_H as i32), ..r }
 }
 
 pub(super) fn row(w: i32, top: i32) -> RECT {

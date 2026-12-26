@@ -2,18 +2,14 @@
 
 use super::*;
 
-/// "CPU 12%   RAM 40%", the critter, "Claude 34%" in `r`, in the selected `font`. Returns the width of all of it;
-/// without `ink` (the text's and the critter's colours) it only measures.
-unsafe fn stats_line(dc: HDC, font: HFONT, r: RECT, ink: Option<(u32, u32)>) -> i32 {
+/// "CPU 12%   RAM 40%", then "Claude 34%" in `r`, in the selected `font`. Returns the width of both; without `ink`
+/// it only measures.
+unsafe fn stats_line(dc: HDC, font: HFONT, r: RECT, ink: Option<u32>) -> i32 {
     let system = crate::widgets::island_stats();
     let claude = quota::short(quota::quota(), quota::unix());
-    let at = r.left + text_size(dc, font, &system).0 + sc(10);
-    let after = at + critter::width() + sc(5);
-    if let Some((dim, white)) = ink {
+    let after = r.left + text_size(dc, font, &system).0 + sc(10);
+    if let Some(dim) = ink {
         text(dc, &system, r, dim, DT_LEFT);
-        if at + critter::width() <= r.right {
-            critter::paint(dc, at, (r.top + r.bottom) / 2, white);
-        }
         text(dc, &claude, RECT { left: after.min(r.right), ..r }, dim, DT_LEFT);
     }
     after + text_size(dc, font, &claude).0 - r.left
@@ -80,7 +76,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     } else if !alert && !asking && lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0 {
         // open; with volume rows under it, the rest lays out as if the island ended above them
         let apps = mixer::rows();
-        let (full, (h, rows_top)) = (h, mixer::split(h, m.is_some(), apps.len()));
+        let (full, (h, rows_top)) = (h, mixer::split(h, m.is_some()));
         let y = |v: i32| top_pad + sc(v);
         let btns = buttons(w, h, m.is_some(), timer, DATE_W.get());
         let muted = VOL.get().1;
@@ -143,10 +139,9 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                 }
             }
         }
-        let under = mixer::row(w, h - sc(4));
-        if let Some(q) = quota::quota().filter(|_| under.bottom <= full) {
-            SelectObject(dc, fonts.small);
-            text(dc, &quota::long(q, quota::unix()), RECT { left: under.left + sc(6), right: under.right - sc(6), ..under }, dim, DT_LEFT);
+        let under = mixer::block(w, h);
+        if under.bottom <= full {
+            critter::block(dc, under, fonts.small, dim, white);
         }
         if has_controls(h) {
             for (r, b) in btns.iter().chain(&mixer::slots(w, rows_top, full, apps.len())) {
@@ -237,7 +232,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             equalizer(dc, x + sc(58), mid, phase, accent);
             SelectObject(dc, fonts.small);
             text(dc, &m.title, RECT { left: from, top: top_pad, right: to.min(w - sc(12)), bottom: h }, white, DT_LEFT);
-            stats_line(dc, fonts.small, RECT { left: to + sc(14), top: top_pad, right: w - sc(6), bottom: h }, Some((dim, white)));
+            stats_line(dc, fonts.small, RECT { left: to + sc(14), top: top_pad, right: w - sc(6), bottom: h }, Some(dim));
         } else if let Some(m) = m.filter(|m| m.playing) {
             // the clock pill with music: the equalizer on the left, the title on the right
             equalizer(dc, sc(12), mid, phase, accent);
@@ -251,7 +246,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             SelectObject(dc, fonts.semi);
             text(dc, &time, RECT { left: x, top: top_pad, right: x + clock, bottom: h }, white, DT_LEFT);
             SelectObject(dc, fonts.small);
-            stats_line(dc, fonts.small, RECT { left: x + clock, top: top_pad, right: w - sc(6), bottom: h }, Some((dim, white)));
+            stats_line(dc, fonts.small, RECT { left: x + clock, top: top_pad, right: w - sc(6), bottom: h }, Some(dim));
         } else {
             SelectObject(dc, fonts.semi);
             text(dc, &time, RECT { left: 0, top: top_pad, right: w, bottom: h }, white, DT_CENTER);

@@ -1,4 +1,4 @@
-//! topbar: the island's pixel critter, before the Claude quota: what the Claude Code sessions are at.
+//! topbar: the pixel critter, on the bar and in the open island: what the Claude Code sessions are at.
 use super::*;
 use crate::agent::sessions::Mood;
 
@@ -100,39 +100,34 @@ pub(super) fn art(mood: Mood, frame: usize) -> &'static Art {
 }
 
 /// Only work moves: four steps of hammering on the laptop, a new one every 200 ms.
-fn pose(t: u64) -> (Mood, usize) {
+pub(super) fn pose(t: u64) -> (Mood, usize) {
     let mood = crate::agent::mood(t);
     let moves = mood == Mood::Working && winrust_common::motion::enabled();
     (mood, if moves { (t / 200 % 4) as usize } else { 0 })
 }
 
-/// From the island's step: another picture is drawn at once.
+/// From the island's step: another picture is drawn at once. Only a pinned open island is not drawn anyway.
 pub(super) fn tick(t: u64) {
     thread_local! { static LAST: Cell<(Mood, usize)> = const { Cell::new((Mood::Idle, 0)) }; }
     let new = pose(t);
     if LAST.replace(new) != new {
-        ST.with_borrow_mut(|s| s.dirty = true);
+        ST.with_borrow_mut(|s| s.dirty |= s.pinned);
     }
 }
 
-/// One cell, device px: whole ones keep the pixels square, 12 of them fill about four fifths of the pill.
-fn cell() -> i32 {
-    (sc(COMPACT.1 as i32) * 4 / 5 / 12).max(1)
+/// Claude's block under the open island's content: the critter, and right of it the quota.
+pub(super) unsafe fn block(dc: HDC, r: RECT, font: HFONT, dim: u32, ink: u32) {
+    let d = (sc(mixer::BLOCK_H as i32) / 12).max(1); // whole px per cell: the pixels stay square
+    paint(dc, r.left + sc(6), (r.top + r.bottom) / 2, d, ink);
+    SelectObject(dc, font);
+    let line = quota::quota().map_or_else(|| "Claude –".into(), |q| quota::long(q, quota::unix()));
+    text(dc, &line, RECT { left: r.left + sc(16) + 20 * d, right: r.right - sc(6), ..r }, dim, DT_LEFT);
 }
 
-pub(super) fn width() -> i32 {
-    20 * cell()
-}
-
-/// What the critter adds to the stats line, its gaps included.
-pub(super) fn room() -> i32 {
-    sc(10) + width() + sc(5)
-}
-
-/// Its left edge at `x`, centred on `mid`; `ink` is the text's colour.
-pub(super) unsafe fn paint(dc: HDC, x: i32, mid: i32, ink: u32) {
+/// 20 x 12 cells of `d` px, the left edge at `x`, centred on `mid`; `ink` is the text's colour.
+pub(super) unsafe fn paint(dc: HDC, x: i32, mid: i32, d: i32, ink: u32) {
     let (mood, frame) = pose(now());
-    let (d, brush) = (cell(), GetStockObject(DC_BRUSH));
+    let brush = GetStockObject(DC_BRUSH);
     for (row, line) in art(mood, frame).iter().enumerate() {
         for (col, part) in line.bytes().enumerate() {
             let color = match part {

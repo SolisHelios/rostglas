@@ -16,6 +16,7 @@ use crate::agent;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState};
 
+mod bar_critter;
 mod card;
 mod critter;
 mod draw;
@@ -31,6 +32,7 @@ mod tick;
 mod wnd;
 
 use draw::*;
+pub(crate) use bar_critter::{critter_bar, critter_slot, critter_tick};
 pub(crate) use feed::{keys, note, remind, update};
 use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
@@ -72,8 +74,8 @@ const WM_MIXER: u32 = WM_APP + 45; // the sound sessions have been read
 const NUB: (f32, f32) = (36.0, 4.0); // at rest
 const COMPACT: (f32, f32) = (92.0, 24.0); // the clock (when asked for), a running timer
 const COMPACT_WIDE: (f32, f32) = (172.0, 24.0); // the clock pill while music plays: the equalizer and the title
-const COMPACT_STATS: (f32, f32) = (297.0, 24.0); // the clock pill with the PC's stats (IslandStats)
-const COMPACT_ALL: (f32, f32) = (477.0, 24.0); // music and the PC's stats together
+const COMPACT_STATS: (f32, f32) = (276.0, 24.0); // the clock pill with the PC's stats (IslandStats)
+const COMPACT_ALL: (f32, f32) = (456.0, 24.0); // music and the PC's stats together
 const HUD: (f32, f32) = (196.0, 28.0); // a change, shown for a moment
 const EXPANDED: (f32, f32) = (304.0, 106.0); // with a player: track, position, controls
 const EXPANDED_IDLE: (f32, f32) = (288.0, 82.0); // nothing playing: the time, the buttons, the date
@@ -382,7 +384,10 @@ mod tests {
         assert!(rows[0].0.bottom <= rows[1].0.top && rows[1].0.bottom <= full);
         // a row appears only once it fits whole
         assert_eq!(mixer::slots(w, bh, rows[1].0.bottom - 1, 2).len(), 1);
-        assert_eq!((mixer::body(full, true, 2), mixer::body(full, true, 0)), (bh, full));
+        // Claude's block lies between the content and the first row
+        let top = bh + sc(mixer::BLOCK_H as i32);
+        assert_eq!(mixer::split(full, true), (bh, top));
+        assert_eq!(mixer::block(w, bh).bottom, mixer::slots(w, top, full + sc(mixer::BLOCK_H as i32), 1)[0].0.top);
         let r = rows[0].0;
         assert_eq!((mixer::percent(&r, r.left), mixer::percent(&r, r.right)), (0, 100));
         let middle = (r.left + sc(94) + r.right - sc(46)) / 2;

@@ -74,6 +74,7 @@ pub(super) fn changed() {
     let h = HWND_ISL.load(Relaxed) as HWND;
     if !h.is_null() {
         unsafe { PostMessageW(h, WM_AGENT, 0, 0) };
+        unsafe { PostMessageW(BAR.load(Relaxed) as HWND, WM_TIMER, CRITTER_TIMER, 0) }; // the bar's critter at once
     }
 }
 
