@@ -17,6 +17,10 @@ pub(super) struct Job {
     pub(super) light: bool,
 }
 
+/// Without a job for this long, the worker gives back the video memory the next one makes again anyway. Long enough
+/// that a picture moving behind the glass, looked at every few seconds, does not have it made over and over.
+const IDLE: Duration = Duration::from_secs(5);
+
 pub(super) static TX: Mutex<Option<SyncSender<(Job, SyncSender<Vec<u8>>)>>> = Mutex::new(None);
 /// Which worker the statics below speak for: `stop` moves it on, so that a retiring one leaves them alone.
 static EPOCH: AtomicU32 = AtomicU32::new(0);
@@ -93,7 +97,20 @@ pub(crate) fn warm() {
         });
         // the dock was painted plain so far: now it can be glass
         unsafe { InvalidateRect(crate::BAR.load(Relaxed) as HWND, std::ptr::null(), 0) };
-        while let Ok((mut job, mut reply)) = rx.recv() {
+        loop {
+            let (mut job, mut reply) = match rx.recv_timeout(IDLE) {
+                Ok(next) => next,
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => {
+                    if let Some(img) = scene.img.take() {
+                        hl.ctx.remove_image(img);
+                    }
+                    hl.release_idle();
+                    // asleep until there is work again, no waking up in between
+                    let Ok(next) = rx.recv() else { break };
+                    next
+                }
+            };
             // only the newest is wanted: a surface whose render is dropped here asks again
             while let Ok(newer) = rx.try_recv() {
                 let other = job.hwnd;

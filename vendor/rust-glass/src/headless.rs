@@ -182,6 +182,22 @@ impl Headless {
         self.renderer.set_full_redraw(true);
     }
 
+    /// Gives back the video memory the next frame makes again anyway: the frame's textures and the images removed with
+    /// [`Context::remove_image`](crate::Context::remove_image). Device and pipelines stay. The frame is 1 x 1 pixel
+    /// until the next [`Self::resize`]. Added for WinRust, whose glass rests for minutes.
+    pub fn release_idle(&mut self) {
+        if self.is_lost() {
+            return;
+        }
+        for id in self.ctx.removed_images.drain(..) {
+            self.renderer.remove_image(id);
+        }
+        self.resize(1, 1, self.ppp);
+        self.renderer.release_targets();
+        // what is dropped is freed here, not with the next frame
+        let _ = self.gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+
     /// Returns the name and backend of the GPU in use.
     pub fn describe(&self) -> String {
         self.gpu.describe()

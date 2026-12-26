@@ -1409,6 +1409,11 @@ impl Renderer {
         });
     }
 
+    /// Lets go of the frame's textures; the next [`Self::render`] makes them again.
+    pub fn release_targets(&mut self) {
+        self.targets = None;
+    }
+
     fn blur_group(&self, view: &wgpu::TextureView) -> wgpu::BindGroup {
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
