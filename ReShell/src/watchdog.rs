@@ -1,4 +1,4 @@
-//! Safety net for topbar: if the bar process is gone while the real taskbar is still hidden (crash, kill, bad boot),
+//! Safety net for topbar: if the bar crashed, or its process is gone while the real taskbar is still hidden (kill, bad boot),
 //! the user would have no taskbar at all. reshell is already running from its logon task (or the Run key), so it watches: first
 //! `topbar.exe --restore` (the taskbar is back at once), then, if the bar crashed, it starts the bar again. A bar the user
 //! ended (Task Manager, taskkill, Stop-Process) stays closed: they get the taskbar back and nothing more. A bar that keeps
@@ -15,9 +15,10 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
-/// Broken = no bar, and a taskbar that exists but is hidden.
-fn broken(bar_up: bool, tray_present: bool, tray_visible: bool) -> bool {
-    !bar_up && tray_present && !tray_visible
+/// Broken = no bar, and a taskbar that exists but is hidden. After a crash a visible one counts too: Explorer shows its
+/// taskbar by itself within seconds, still in the auto-hide mode the bar gave it, and nobody else starts the bar again.
+fn broken(bar_up: bool, tray_present: bool, tray_visible: bool, crashed: bool) -> bool {
+    !bar_up && tray_present && (crashed || !tray_visible)
 }
 
 /// How the bar's last process ended, from its exit code once its window is gone.
@@ -119,8 +120,8 @@ pub fn run() {
                 seen = BarProcess::open(pid);
             }
         }
-        let broke = broken(!bar.is_null(), !tray.is_null(), !tray.is_null() && unsafe { IsWindowVisible(tray) } != 0);
-        let end = if broke { end_of(seen.as_ref().and_then(BarProcess::exit_code)) } else { End::Unknown };
+        let end = if bar.is_null() { end_of(seen.as_ref().and_then(BarProcess::exit_code)) } else { End::Unknown };
+        let broke = broken(!bar.is_null(), !tray.is_null(), !tray.is_null() && unsafe { IsWindowVisible(tray) } != 0, matches!(end, End::Crashed(_)));
         let act = g.step(!bar.is_null(), broke, matches!(end, End::Stopped(_)));
         if act != Act::Nothing {
             // a bar started now is a new process. If --restore fails after a Stop, the next looks have no exit code, so the bar
@@ -174,10 +175,17 @@ mod tests {
     use super::*;
     #[test]
     fn only_bar_gone_and_taskbar_hidden_is_broken() {
-        assert!(broken(false, true, false));
-        assert!(!broken(true, true, false)); // bar running: taskbar is meant to be hidden
-        assert!(!broken(false, true, true)); // taskbar already back
-        assert!(!broken(false, false, false)); // explorer restarting
+        assert!(broken(false, true, false, false));
+        assert!(!broken(true, true, false, false)); // bar running: taskbar is meant to be hidden
+        assert!(!broken(false, true, true, false)); // taskbar already back
+        assert!(!broken(false, false, false, false)); // explorer restarting
+    }
+
+    #[test]
+    fn a_crashed_bar_is_broken_even_with_the_taskbar_back() {
+        assert!(broken(false, true, true, true)); // Explorer showed it by itself
+        assert!(!broken(true, true, true, true)); // the bar is up again
+        assert!(!broken(false, false, false, true)); // explorer restarting: wait for it
     }
 
     #[test]
