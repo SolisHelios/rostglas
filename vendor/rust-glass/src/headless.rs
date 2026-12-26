@@ -8,6 +8,7 @@ use crate::context::Context;
 use crate::geometry::{Vec2, vec2};
 use crate::gpu::{Gpu, Renderer};
 use crate::input::Event;
+use crate::text::TextEngine;
 
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
@@ -77,11 +78,25 @@ impl Headless {
     ///
     /// Returns an error when no graphics adapter is available.
     pub fn new(width: u32, height: u32, pixels_per_point: f32) -> Result<Self, String> {
+        Self::host(width, height, pixels_per_point, Context::new)
+    }
+
+    /// [`Self::new`] for an app that never draws text: no font is loaded and the glyph and sprite atlases are tiny.
+    /// Added for WinRust, whose glass surfaces are pictures and panels only.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no graphics adapter is available.
+    pub fn without_text(width: u32, height: u32, pixels_per_point: f32) -> Result<Self, String> {
+        Self::host(width, height, pixels_per_point, || Context::with_text(TextEngine::without_fonts()))
+    }
+
+    fn host(width: u32, height: u32, pixels_per_point: f32, context: fn() -> Context) -> Result<Self, String> {
         let gpu = Gpu::headless()?;
         let (width, height, ppp) =
             clamp_size_and_ppp(width, height, pixels_per_point, gpu.device.limits().max_texture_dimension_2d);
-        let renderer = Renderer::new(&gpu, TARGET_FORMAT);
-        let mut ctx = Context::new();
+        let mut ctx = context();
+        let renderer = Renderer::with_atlases(&gpu, TARGET_FORMAT, ctx.text.atlas_size, ctx.text.sprite_size);
         ctx.quality = crate::Quality::Full;
         let target = create_target(&gpu.device, width, height);
         Ok(Self {
@@ -119,7 +134,8 @@ impl Headless {
         let gpu = Gpu::headless()?;
         let (width, height, ppp) =
             clamp_size_and_ppp(self.size.0, self.size.1, self.ppp, gpu.device.limits().max_texture_dimension_2d);
-        let mut renderer = Renderer::new(&gpu, TARGET_FORMAT);
+        let text = &self.ctx.text;
+        let mut renderer = Renderer::with_atlases(&gpu, TARGET_FORMAT, text.atlas_size, text.sprite_size);
         renderer.restore_images(&[], next);
         if let Some(on) = self.full_redraw {
             renderer.set_full_redraw(on);

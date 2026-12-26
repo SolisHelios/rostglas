@@ -874,6 +874,11 @@ pub struct Renderer {
 
 impl Renderer {
     pub fn new(gpu: &Gpu, output: wgpu::TextureFormat) -> Self {
+        Self::with_atlases(gpu, output, ATLAS_SIZE, SPRITE_ATLAS_SIZE)
+    }
+
+    /// `new` with atlases of the sizes of the text engine that fills them.
+    pub fn with_atlases(gpu: &Gpu, output: wgpu::TextureFormat, atlas_size: u32, sprite_size: u32) -> Self {
         let device = gpu.device.clone();
         let queue = gpu.queue.clone();
 
@@ -1093,8 +1098,8 @@ impl Renderer {
                 view_formats: &[],
             })
         };
-        let atlas = tex2d("glyphs", ATLAS_SIZE, wgpu::TextureFormat::R8Unorm);
-        let sprites = tex2d("sprites", SPRITE_ATLAS_SIZE, wgpu::TextureFormat::Rgba8Unorm);
+        let atlas = tex2d("glyphs", atlas_size, wgpu::TextureFormat::R8Unorm);
+        let sprites = tex2d("sprites", sprite_size, wgpu::TextureFormat::Rgba8Unorm);
         let atlas_group = Self::atlas_group(&device, &atlas_layout, &atlas, &sprites);
 
         let shape_group = Self::group4(&device, &shape_layout, &globals, &masks, &sampler, &[&shapes]);
@@ -1146,7 +1151,7 @@ impl Renderer {
             shape_group,
             glass_group,
             atlas,
-            atlas_size: ATLAS_SIZE,
+            atlas_size,
             sprites,
             atlas_layout,
             atlas_group,

@@ -18,6 +18,8 @@ pub(crate) const ATLAS_SIZE: u32 = 2048;
 /// The glyph atlas grows to this size before it is ever cleared.
 pub(crate) const MAX_ATLAS_SIZE: u32 = 4096;
 pub(crate) const SPRITE_ATLAS_SIZE: u32 = 1024;
+/// Both atlases of an engine without fonts: it draws no text, and textures must not be empty.
+const NO_FONT_ATLAS_SIZE: u32 = 64;
 
 /// Font weight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -243,6 +245,8 @@ pub struct TextEngine {
     ppp: f32,
     /// Width and height of the glyph atlas in pixels.
     pub(crate) atlas_size: u32,
+    /// Width and height of the sprite atlas in pixels.
+    pub(crate) sprite_size: u32,
     /// The atlases were emptied since the renderer last uploaded, so what it
     /// shows from the last frame is no longer valid.
     pub(crate) atlas_reset: bool,
@@ -260,6 +264,15 @@ impl TextEngine {
     pub fn new() -> Self {
         let mut db = fontdb::Database::new();
         db.load_system_fonts();
+        Self::with_db(db, ATLAS_SIZE, SPRITE_ATLAS_SIZE)
+    }
+
+    /// Loads no font and keeps the atlases tiny, for hosts that never draw text. Every layout is empty.
+    pub(crate) fn without_fonts() -> Self {
+        Self::with_db(fontdb::Database::new(), NO_FONT_ATLAS_SIZE, NO_FONT_ATLAS_SIZE)
+    }
+
+    fn with_db(db: fontdb::Database, atlas_size: u32, sprite_size: u32) -> Self {
         let has =
             |db: &fontdb::Database, name: &str| db.faces().any(|f| f.families.iter().any(|x| x.0 == name));
         let pick =
@@ -286,15 +299,18 @@ impl TextEngine {
         )
         .unwrap_or_else(|| "monospace".into());
         let mut fonts = FontSystem::new_with_locale_and_db("en-US".into(), db);
-        let buffer = Buffer::new(&mut fonts, Metrics::new(16.0, 20.0));
+        let metrics = Metrics::new(16.0, 20.0);
+        // `Buffer::new` shapes an empty line, and shaping anything panics without a font
+        let buffer =
+            if fonts.db().is_empty() { Buffer::new_empty(metrics) } else { Buffer::new(&mut fonts, metrics) };
         Self {
             fonts,
             swash: SwashCache::new(),
             buffer,
             layouts: HashMap::new(),
             atlas: HashMap::new(),
-            shelf: Shelf::new(ATLAS_SIZE),
-            sprite_shelf: Shelf::new(SPRITE_ATLAS_SIZE),
+            shelf: Shelf::new(atlas_size),
+            sprite_shelf: Shelf::new(sprite_size),
             uploads: Vec::new(),
             sans,
             mono,
@@ -304,7 +320,8 @@ impl TextEngine {
             ppp: 1.0,
             retention: 30.0,
             time: 0.0,
-            atlas_size: ATLAS_SIZE,
+            atlas_size,
+            sprite_size,
             atlas_reset: false,
             grown: false,
         }
@@ -343,7 +360,7 @@ impl TextEngine {
             self.full = false;
             self.atlas.clear();
             self.shelf = Shelf::new(self.atlas_size);
-            self.sprite_shelf = Shelf::new(SPRITE_ATLAS_SIZE);
+            self.sprite_shelf = Shelf::new(self.sprite_size);
             self.uploads.clear();
             self.atlas_reset = true;
         }
@@ -380,6 +397,11 @@ impl TextEngine {
         let ppp = self.ppp;
         let px = st.size * ppp;
         let line_h = (px * 1.28).round();
+        if self.fonts.db().is_empty() {
+            let line = Line { top: 0.0, height: line_h / ppp, start: 0, end: 0, stops: vec![(0, 0.0)] };
+            let size = vec2(0.0, line.height);
+            return TextLayout { size, font_size: st.size, glyphs: Vec::new(), lines: vec![line] };
+        }
         let family = if st.mono { self.mono.clone() } else { self.sans.clone() };
         let attrs = Attrs::new().family(Family::Name(&family)).weight(CtWeight(st.weight.value()));
         let align = match st.align {
@@ -494,7 +516,7 @@ impl TextEngine {
             self.grow_atlas();
             place = self.shelf.allocate(w, h);
         }
-        let size = if color { SPRITE_ATLAS_SIZE } else { self.atlas_size } as f32;
+        let size = if color { self.sprite_size } else { self.atlas_size } as f32;
         let Some((x, y)) = place else {
             // More than fits at once: rebuilding every frame would repaint forever.
             self.full |= !self.fresh;
@@ -573,6 +595,16 @@ mod tests {
         t.begin_frame(1.0, 0.0);
         assert!(t.insert(true, too_wide, 1, Vec::new(), Vec2::ZERO).is_none());
         assert!(!t.needs_rebuild());
+    }
+
+    #[test]
+    fn without_fonts_nothing_is_shaped_or_uploaded() {
+        let mut t = TextEngine::without_fonts();
+        assert_eq!((t.atlas_size, t.sprite_size), (NO_FONT_ATLAS_SIZE, NO_FONT_ATLAS_SIZE));
+        t.begin_frame(1.5, 0.0);
+        assert!(t.uploads.is_empty() && !t.needs_rebuild());
+        let l = t.layout("no font, no panic", &TextStyle::new(16.0));
+        assert!(l.glyphs.is_empty() && t.uploads.is_empty());
     }
 
     #[test]

@@ -67,7 +67,8 @@ pub(crate) fn warm() {
         if unsafe { cards() } == 1 {
             rust_glass::one_card();
         }
-        let Ok(mut hl) = Headless::new(64, 64, 1.0) else {
+        // the surfaces are a picture and a panel: no fonts to load, no atlases to hold
+        let Ok(mut hl) = Headless::without_text(64, 64, 1.0) else {
             return;
         };
         HAD_GPU.store(true, Relaxed);
