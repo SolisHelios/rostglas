@@ -17,20 +17,20 @@ fn a_frame_over_new_glass_is_blended_in() {
     unsafe {
         assert!(fade_frame_with(hwnd, &mut frame, w, h, false, true));
         assert_eq!(frame, old, "no jump: the way starts at what is on screen");
-        // half a second later the dock is painted again (the same picture)
+        // half the time later the dock is painted again (the same picture)
         let back = |ms| CACHE.with_borrow_mut(|c| {
             let f = c.get_mut(&(hwnd as isize)).unwrap().fade.as_mut().unwrap();
             f.t0 -= Duration::from_millis(ms);
         });
-        back(500);
+        back(crate::fade::LENGTH_MS as u64 / 2);
         frame.copy_from_slice(&new);
         assert!(fade_frame_with(hwnd, &mut frame, w, h, false, true));
         let grey = frame[0] & 255;
         assert!((0x38..=0x48).contains(&grey), "half way after half the time: {grey:#x}");
-        back(600);
+        back(crate::fade::LENGTH_MS as u64 / 2 + 100);
         frame.copy_from_slice(&new);
         fade_frame_with(hwnd, &mut frame, w, h, false, true);
-        assert_eq!(frame, new, "there after a second");
+        assert_eq!(frame, new, "there when the time is over");
         // the same glass again: nothing to go over to
         CACHE.with_borrow_mut(|c| {
             let e = c.get_mut(&(hwnd as isize)).unwrap();
@@ -68,7 +68,7 @@ fn vblank_pacer_completes_a_fade_and_stops() {
         });
         let mut frame = new.clone();
         assert!(fade_frame_with(hwnd, &mut frame, 4, 2, false, true));
-        // Backdate t0 so the first vblank tick finishes the fade instead of waiting 1000 ms.
+        // Backdate t0 so the first vblank tick finishes the fade instead of waiting for it.
         CACHE.with_borrow_mut(|c| {
             let f = c.get_mut(&(hwnd as isize)).unwrap().fade.as_mut().unwrap();
             f.t0 -= Duration::from_millis(1100);
