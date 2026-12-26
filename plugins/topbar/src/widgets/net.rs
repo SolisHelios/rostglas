@@ -1,5 +1,5 @@
 //! topbar: widgets: the network speed, read away from the bar's thread.
-use super::{busy, cpu_times, mem_load, rate};
+use super::{busy, cpu_times, mem_load};
 use std::sync::Mutex;
 
 pub(super) type Octets = (std::time::Instant, u64, u64); // when, bytes in, bytes out
