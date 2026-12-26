@@ -34,6 +34,21 @@ fn full(p: u32) -> u32 {
     ch(16) | ch(8) | ch(0)
 }
 
+/// The rows of the rounded corners (`r`) go on in their edge's colour past it: the island's own mask cuts them, and where
+/// it reaches a little further than the glass there was black.
+fn bleed(px: &mut [u32], w: i32, h: i32, r: i32) {
+    let w = w as usize;
+    for y in (0..r.min(h)).chain((h - r).max(0)..h) {
+        let row = &mut px[y as usize * w..(y as usize + 1) * w];
+        let solid = |p: &u32| p >> 24 >= 128;
+        if let (Some(a), Some(b)) = (row.iter().position(solid), row.iter().rposition(solid)) {
+            let (left, right) = (0xFF00_0000 | full(row[a]), 0xFF00_0000 | full(row[b]));
+            row[..a].fill(left);
+            row[b + 1..].fill(right);
+        }
+    }
+}
+
 /// Where pixel `v` of a side `len` long lies in the sheet's side `src`: the corners (`r`, in the sheet `rs`) stay at the
 /// ends, and between them the glass shows what is really behind it (`off`: the sheet starts that much earlier).
 fn fit(v: i32, len: i32, r: i32, src: i32, rs: i32, off: i32) -> i32 {
@@ -71,6 +86,7 @@ pub(super) unsafe fn paint(hwnd: HWND, px: &mut [u32], w: i32, h: i32, d: f32, g
         liquid::room(None);
         liquid::home(None);
         liquid::finish(hwnd, buf.as_mut_ptr(), gw, gh); // on screen from now on: its next copy leaves the island out
+        bleed(buf, gw, gh, gr);
         let xs: Vec<usize> = (0..w).map(|x| fit(x, w, r, gw, gr, (gw - w) / 2) as usize).collect();
         for (y, row) in px.chunks_exact_mut(w as usize).enumerate() {
             let from = (fit(y as i32 + up, h + up, r, gh, gr, gup - up) * gw) as usize;
@@ -106,6 +122,14 @@ mod tests {
             assert_eq!((at[0], at[len as usize - 1]), (0, 399), "{len}: edge on edge");
         }
         assert!((0..400).all(|v| fit(v, 400, 32, 400, 32, 0) == v), "its own size: as it is");
+    }
+
+    #[test]
+    fn no_corner_is_left_black() {
+        let (e, i) = (0x8040_2010, 0xFF12_3456);
+        let mut px = [0, e, i, 0, i, i, i, i, i, i, 0, 0];
+        bleed(&mut px, 4, 3, 1);
+        assert_eq!(px, [0xFF7F_3F1F, e, i, i, i, i, i, i, i, i, i, i]);
     }
 
     #[test]

@@ -115,10 +115,10 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         }
         let wide = playing && !timer;
         let (tw, th) = dims(size, wide, m.is_some());
-        // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
+        // real elapsed time, but never much more than a frame: after a rest the first step would jump half the way
         // Instant, not the tick count: that one only moves every 16 ms, and frames come closer than that
         let at = std::time::Instant::now();
-        let dt = s.last_frame.replace(at).map_or(0.016, |last| (at - last).as_secs_f32().clamp(0.001, 0.05)) * speed();
+        let dt = s.last_frame.replace(at).map_or(0.016, |last| (at - last).as_secs_f32().clamp(0.001, 0.02)) * speed();
         let animate = winrust_common::motion::enabled();
         let ta = match size {
             _ if stays_away(screen, s.hud.as_ref().is_some_and(|h| h.key)) => 0.0,
@@ -141,6 +141,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             (s.w, s.h, s.vw, s.vh) = (tw, th, 0.0, 0.0);
             s.alpha = ta;
         }
+        let moved = s.vw != 0.0 || s.vh != 0.0;
         let settled = (s.w - tw).abs() < 0.3 && (s.h - th).abs() < 0.3 && s.vw.abs() < 1.0 && s.vh.abs() < 1.0 && s.alpha == ta;
         if settled {
             (s.w, s.h, s.vw, s.vh) = (tw, th, 0.0, 0.0);
@@ -150,7 +151,8 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         // at rest the clock and the countdown are drawn once a second; the line never changes (drawn again now and
         // then all the same: the colours or the screen's scale may have)
         let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else { 1000 };
-        let draw = animating || s.dirty || s.hover || size == Size::Card || t.saturating_sub(s.last_draw) >= every;
+        // (the step it comes to rest in is drawn too: the glass of its final shape)
+        let draw = animating || moved || s.dirty || s.hover || size == Size::Card || t.saturating_sub(s.last_draw) >= every;
         if draw {
             s.last_draw = t;
             s.dirty = false;
