@@ -11,6 +11,7 @@ thread_local! {
 /// Something else is behind the island now: its next frame looks again.
 pub(crate) unsafe fn behind_changed() {
     BUF.with_borrow_mut(|b| b.1 = 0);
+    ST.with_borrow_mut(|s| s.dirty = true);
     wake();
 }
 

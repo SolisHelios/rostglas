@@ -189,10 +189,10 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             SetTimer(h, TIMER, FRAME_MS, None);
             0
         }
-        WM_MEDIA => {
+        WM_MEDIA | WM_PAINT => {
             ST.with_borrow_mut(|s| s.dirty = true);
-            SetTimer(h, TIMER, FRAME_MS, None); // the new track at once
-            0
+            SetTimer(h, TIMER, FRAME_MS, None); // the new track, or new glass (liquid asks for a paint), at once
+            DefWindowProcW(h, msg, wp, lp)
         }
         WM_KEYS => {
             if alerting() {

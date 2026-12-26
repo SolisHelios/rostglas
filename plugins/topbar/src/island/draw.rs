@@ -33,7 +33,9 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
 
     // 2. the content, in the bar's colours; in Oxid it lies on glass
     let p = pal();
-    let (bg, line, white, dim, accent) = (p.bg, p.line, p.text, p.dim, p.accent);
+    // on glass the small text is closer to the full colour, as on the dock: its grey is lost over a bright wallpaper
+    let dim = if crate::mac() { mix(p.text, p.dim, 0.35) } else { p.dim };
+    let (bg, line, white, accent) = (p.bg, p.line, p.text, p.accent);
     // the line at rest is a neutral grey, seen on a light and on a dark screen alike; it turns into the pill as it grows
     let grown = ((lh - NUB.1) / (COMPACT.1 - NUB.1)).clamp(0.0, 1.0);
     let (bg, line) = (mix(mix(bg, white, 0.5), bg, grown), mix(mix(bg, white, 0.5), line, grown));
