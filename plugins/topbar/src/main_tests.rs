@@ -616,6 +616,11 @@ mod bar_tests {
     }
 
     #[test]
+    fn a_pin_without_a_path_has_no_hidden_window() {
+        assert!(unsafe { super::hidden_window_of("") }.is_none());
+    }
+
+    #[test]
     fn stale_claude_pin_resolves_to_installed_version() {
         // real system check: skipped where the Claude package is not installed (CI)
         let old = r"c:\program files\windowsapps\claude_5.11492.5.0_x64__pzs8sxrjxfjjc\app\claude.exe";

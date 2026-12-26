@@ -104,6 +104,7 @@ pub(crate) unsafe fn app_has_tray_icon(exe: &str, pid: u32) -> bool {
 /// nothing appears (#1193). Message sinks, tray helper windows, overlays and tiny placeholders are skipped and the
 /// best real app frame wins; the caller decides launch vs. show (see `hidden_pin_action`).
 pub(crate) unsafe fn hidden_window_of(exe: &str) -> Option<(HWND, bool)> {
+    if exe.is_empty() { return None; } // a Store app's pin has no path; "" would match any window whose exe can't be read
     struct Find { exe: String, best: Option<(u64, HWND, bool)> }
     unsafe extern "system" fn find(h: HWND, lp: LPARAM) -> i32 {
         let f = &mut *(lp as *mut Find);

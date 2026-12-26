@@ -185,6 +185,8 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
 /// Whether `fg` is a window of the app the button's `w` stands for (#2211): the same executable and, when a
 /// host process needs it to tell hosted apps apart, the same AppUserModelID — the rule the buttons group by
 /// (`grouping::same_app`). Read fresh rather than from the button's cached list, which is what can lag.
+/// Only app windows count: the bar shares its settings window's exe, and a click there minimized the bar itself.
 unsafe fn same_app_window(fg: HWND, w: HWND) -> bool {
-    grouping::same_app(&exe_of(fg), &win_meta(fg).0, &exe_of(w), &win_meta(w).0)
+    winrust_common::window_list::app_style(GetWindowLongW(fg, GWL_EXSTYLE) as u32)
+        && grouping::same_app(&exe_of(fg), &win_meta(fg).0, &exe_of(w), &win_meta(w).0)
 }
