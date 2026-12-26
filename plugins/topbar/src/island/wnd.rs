@@ -127,6 +127,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             });
             set_through(h, !open);
             mixer::tick(t);
+            privacy::tick(t);
             if ST.with_borrow(|s| t.saturating_sub(s.last_watch) >= 80) {
                 ST.with_borrow_mut(|s| s.last_watch = t);
                 watch(t);

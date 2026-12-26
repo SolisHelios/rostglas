@@ -173,7 +173,14 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                 }
             }
         }
+        if let Some(dot) = privacy::shown() {
+            privacy::paint(dc, w - sc(16), y(8), dot); // the top right corner: nothing is drawn there
+        }
     } else if h > scaled(16) {
+        // the camera / microphone dot sits at the right end: the rest lays out in the pill without its room
+        let dot = privacy::shown();
+        let room = if dot.is_some() { privacy::ROOM } else { 0.0 };
+        let (lw, full, w) = (lw - room, w, w - sc(room as i32));
         if let Some((glyph, line1, level)) = hud {
             // a change: its icon, then a level or a line of text
             SelectObject(dc, fonts.glyph);
@@ -232,6 +239,9 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         } else {
             SelectObject(dc, fonts.semi);
             text(dc, &time, RECT { left: 0, top: top_pad, right: w, bottom: h }, white, DT_CENTER);
+        }
+        if let Some(dot) = dot {
+            privacy::paint(dc, full - sc(12), mid, dot);
         }
     }
 

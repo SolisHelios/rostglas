@@ -119,7 +119,11 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             size = Size::Agent;
         }
         let wide = playing && !timer;
-        let (tw, mut th) = dims(size, wide, m.is_some(), music);
+        let dot = privacy::place(size);
+        let (mut tw, mut th) = dims(size, wide, m.is_some(), music);
+        if size == Size::Compact && dot.is_some() {
+            tw += privacy::ROOM;
+        }
         if size == Size::Expanded {
             th += mixer::count() as f32 * mixer::ROW_H;
         }

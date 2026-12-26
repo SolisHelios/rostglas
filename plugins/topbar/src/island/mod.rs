@@ -23,6 +23,7 @@ mod gfx;
 mod glass;
 mod layout;
 mod mixer;
+mod privacy;
 mod screens;
 mod tick;
 mod wnd;
@@ -370,6 +371,15 @@ mod tests {
         let many: Vec<_> = ["c", "d", "e", "f"].iter().map(|k| app(k, 1, true)).collect();
         mixer::merge(&mut rows, &many);
         assert_eq!(rows.len(), 4);
+    }
+
+    #[test]
+    fn a_camera_or_microphone_is_in_use_from_its_start_to_its_stop() {
+        let v = |name: &str, t: u64| (name.to_string(), 11u32, t.to_le_bytes().to_vec());
+        let at = |start, stop| privacy::in_use(&[v("LastUsedTimeStart", start), v("LastUsedTimeStop", stop)]);
+        assert!(at(133, 0));
+        assert!(!at(133, 140) && !at(0, 0));
+        assert!(!privacy::in_use(&[v("LastUsedTimeStart", 133)]) && !privacy::in_use(&[]));
     }
 
     #[test]
