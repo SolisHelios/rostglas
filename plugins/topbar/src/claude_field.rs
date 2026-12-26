@@ -48,7 +48,7 @@ pub(crate) unsafe fn open() {
     GetCursorPos(&mut pt);
     let (mut bar, mut pid) = (WindowFromPoint(pt), 0);
     GetWindowThreadProcessId(bar, &mut pid);
-    if pid != GetCurrentProcessId() {
+    if pid != GetCurrentProcessId() || crate::island::is_island(bar) { // opened from the island: over the main dock
         bar = BAR.load(Relaxed) as HWND;
     }
     let mut r: RECT = zeroed();

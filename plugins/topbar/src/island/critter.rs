@@ -2,7 +2,7 @@
 use super::*;
 use crate::agent::sessions::Mood;
 
-/// 20 x 12 cells: o body, k eye, g check, q question mark, l laptop, s a spark off its keys.
+/// 20 x 12 cells: o body, k eye, g check, q question mark, note or z (the text's colour), l laptop, s a spark off its keys.
 type Art = [&'static str; 12];
 
 const SITS: Art = [
@@ -90,34 +90,118 @@ const ASKS: Art = [
     "....................",
 ];
 
-pub(super) fn art(mood: Mood, frame: usize) -> &'static Art {
+const DANCES_LEFT: Art = [
+    "................qq..",
+    "................q...",
+    ".o.oooooooooo.qq....",
+    ".o.oooooooooo.......",
+    ".ooookooookoo.......",
+    "...ookooookoo.......",
+    "...oooooooooooo.....",
+    "...oooooooooooo.....",
+    "...oooooooooo.......",
+    "....o.o..o.o........",
+    "....o.o..o.o........",
+    "....................",
+];
+const DANCES_RIGHT: Art = [
+    "....................",
+    "................qq..",
+    "...oooooooooo.o.q...",
+    "...oooooooooo.oqq...",
+    "...ookooookoooo.....",
+    "...ookooookoo.......",
+    ".oooooooooooo.......",
+    ".oooooooooooo.......",
+    "...oooooooooo.......",
+    "....o.o..o.o........",
+    "....o.o..o.o........",
+    "....................",
+];
+const SLEEPS: Art = [
+    "...............qqq..",
+    "................q...",
+    "...oooooooooo..qqq..",
+    "...oooooooooo.......",
+    "...oooooooooo.......",
+    ".oookkooookkooo.....",
+    ".oooooooooooooo.....",
+    "...oooooooooo.......",
+    "...oooooooooo.......",
+    "....o.o..o.o........",
+    "....o.o..o.o........",
+    "....................",
+];
+
+const SLEEP_MS: u64 = 600_000;
+
+/// What the critter does.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Act {
+    At(Mood),
+    Dances,
+    Sleeps,
+}
+
+/// The sessions come first. With none of them at anything, music makes it dance and ten quiet minutes send it to sleep.
+pub(super) fn act(mood: Mood, music: bool, quiet_ms: u64) -> Act {
     match mood {
-        Mood::Idle => &SITS,
-        Mood::Done => &DONE,
-        Mood::Asking => &ASKS,
-        Mood::Working => [&TYPES_UP, &TYPES_DOWN, &TYPES_UP, &TYPES_HARD][frame % 4],
+        Mood::Idle if music => Act::Dances,
+        Mood::Idle if quiet_ms >= SLEEP_MS => Act::Sleeps,
+        mood => Act::At(mood),
     }
 }
 
-/// Only work moves: four steps of hammering on the laptop, a new one every 200 ms.
-pub(super) fn pose(t: u64) -> (Mood, usize) {
-    let mood = crate::agent::mood(t);
-    let moves = mood == Mood::Working && winrust_common::motion::enabled();
-    (mood, if moves { (t / 200 % 4) as usize } else { 0 })
+pub(super) fn art(act: Act, frame: usize) -> &'static Art {
+    match act {
+        Act::At(Mood::Idle) => &SITS,
+        Act::At(Mood::Done) => &DONE,
+        Act::At(Mood::Asking) => &ASKS,
+        Act::At(Mood::Working) => [&TYPES_UP, &TYPES_DOWN, &TYPES_UP, &TYPES_HARD][frame % 4],
+        Act::Dances => [&DANCES_LEFT, &DANCES_RIGHT][frame % 2],
+        Act::Sleeps => &SLEEPS,
+    }
+}
+
+/// How many pictures it runs through and how long each stays, in ms, while it moves at all: hammering or dancing.
+pub(super) fn pace(act: Act) -> Option<(u64, u32)> {
+    let pace = match act {
+        Act::At(Mood::Working) => (4, 200),
+        Act::Dances => (2, 500),
+        _ => return None,
+    };
+    winrust_common::motion::enabled().then_some(pace)
+}
+
+pub(super) fn pose(t: u64) -> (Act, usize) {
+    let music = crate::quick::MEDIA.lock().ok().is_some_and(|m| m.as_ref().is_some_and(|m| m.playing));
+    let act = act(crate::agent::mood(t), music, crate::agent::quiet(t));
+    (act, pace(act).map_or(0, |(frames, ms)| (t / u64::from(ms) % frames) as usize))
 }
 
 /// From the island's step: another picture is drawn at once. Only a pinned open island is not drawn anyway.
 pub(super) fn tick(t: u64) {
-    thread_local! { static LAST: Cell<(Mood, usize)> = const { Cell::new((Mood::Idle, 0)) }; }
+    thread_local! { static LAST: Cell<(Act, usize)> = const { Cell::new((Act::At(Mood::Idle), 0)) }; }
     let new = pose(t);
     if LAST.replace(new) != new {
         ST.with_borrow_mut(|s| s.dirty |= s.pinned);
     }
 }
 
+/// One cell in the open island, device px: a whole number, so the pixels stay square.
+fn block_cell() -> i32 {
+    (sc(mixer::BLOCK_H as i32) / 12).max(1)
+}
+
+/// Where a click on the critter of the open island counts: the content is `bh` tall, the window `h`.
+pub(super) fn slot(w: i32, bh: i32, h: i32) -> Option<(RECT, Btn)> {
+    let r = mixer::block(w, bh);
+    (r.bottom <= h).then(|| (RECT { right: r.left + sc(12) + 20 * block_cell(), ..r }, Btn::Critter))
+}
+
 /// Claude's block under the open island's content: the critter, and right of it the quota.
 pub(super) unsafe fn block(dc: HDC, r: RECT, font: HFONT, dim: u32, ink: u32) {
-    let d = (sc(mixer::BLOCK_H as i32) / 12).max(1); // whole px per cell: the pixels stay square
+    let d = block_cell();
     paint(dc, r.left + sc(6), (r.top + r.bottom) / 2, d, ink);
     SelectObject(dc, font);
     let at = RECT { left: r.left + sc(16) + 20 * d, right: r.right - sc(6), ..r };
@@ -132,9 +216,9 @@ pub(super) unsafe fn block(dc: HDC, r: RECT, font: HFONT, dim: u32, ink: u32) {
 
 /// 20 x 12 cells of `d` px, the left edge at `x`, centred on `mid`; `ink` is the text's colour.
 pub(super) unsafe fn paint(dc: HDC, x: i32, mid: i32, d: i32, ink: u32) {
-    let (mood, frame) = pose(now());
+    let (act, frame) = pose(now());
     let brush = GetStockObject(DC_BRUSH);
-    for (row, line) in art(mood, frame).iter().enumerate() {
+    for (row, line) in art(act, frame).iter().enumerate() {
         for (col, part) in line.bytes().enumerate() {
             let color = match part {
                 b'o' => rgb(217, 119, 87),

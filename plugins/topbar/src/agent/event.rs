@@ -8,6 +8,8 @@ pub(crate) struct Event {
     pub project: String,
     pub tool: String,
     pub input: Value,
+    /// The terminal's window, as the hook found it (0: unknown).
+    pub window: isize,
 }
 
 pub(crate) fn parse(json: &str) -> Option<Event> {
@@ -19,7 +21,7 @@ pub(crate) fn parse(json: &str) -> Option<Event> {
     }
     let cwd = s("cwd");
     let project = cwd.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or("").to_string();
-    Some(Event { name, session: s("session_id"), project, tool: s("tool_name"), input: v.get("tool_input").cloned().unwrap_or(Value::Null) })
+    Some(Event { name, session: s("session_id"), project, tool: s("tool_name"), input: v.get("tool_input").cloned().unwrap_or(Value::Null), window: v.get("console_window").and_then(Value::as_i64).unwrap_or(0) as isize })
 }
 
 /// Questions and plans need more than yes or no: they stay in the terminal.

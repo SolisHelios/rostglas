@@ -25,9 +25,11 @@ pub(crate) struct Agent {
     pub sessions: Vec<sessions::Session>,
     /// A line to flash once: "project · done".
     pub notice: Option<String>,
+    /// Tick of the last hook event (0: none yet, and nobody asked).
+    pub active: u64,
 }
 
-pub(crate) static AGENT: Mutex<Agent> = Mutex::new(Agent { card: None, sessions: Vec::new(), notice: None });
+pub(crate) static AGENT: Mutex<Agent> = Mutex::new(Agent { card: None, sessions: Vec::new(), notice: None, active: 0 });
 /// The island is on and no full screen program has the display: a card can be seen.
 pub(crate) static CAN_SHOW: AtomicBool = AtomicBool::new(false);
 /// An interrupted session sends no "Stop": its status goes away by itself.
@@ -42,6 +44,20 @@ pub(crate) fn lock() -> std::sync::MutexGuard<'static, Agent> {
 /// What the island's critter shows at `now`, over all sessions.
 pub(crate) fn mood(now: u64) -> sessions::Mood {
     sessions::mood(&lock().sessions, now)
+}
+
+/// How long no session has said anything. Without one yet, from the first time this is asked.
+pub(crate) fn quiet(now: u64) -> u64 {
+    let mut a = lock();
+    if a.active == 0 {
+        a.active = now;
+    }
+    now.saturating_sub(a.active)
+}
+
+/// The window a click on the critter goes to (0: none); a finished session it goes to counts as seen.
+pub(crate) fn visit(now: u64) -> isize {
+    sessions::visit(&mut lock().sessions, now).unwrap_or(0)
 }
 
 /// The click on the card: `allow`, `deny`, or "" for the terminal.

@@ -53,7 +53,7 @@ pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
     if !has_controls(bh) {
         return None;
     }
-    buttons(w, bh, has_media, timer, DATE_W.get()).into_iter().chain(mixer::slots(w, top, hh, rows)).find(|(r, _)| hit(r, x, y))
+    buttons(w, bh, has_media, timer, DATE_W.get()).into_iter().chain(mixer::slots(w, top, hh, rows)).chain(critter::slot(w, bh, hh)).find(|(r, _)| hit(r, x, y))
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -230,6 +230,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 }
                 Some((_, Btn::Output)) => mixer::next_output(),
                 Some((r, Btn::App(i))) => mixer::press(h, i, &r, x),
+                Some((_, Btn::Critter)) => critter_click(),
                 Some((_, Btn::Shot)) => {
                     // out of the picture first: the screen is copied as it is
                     ST.with_borrow_mut(|s| {

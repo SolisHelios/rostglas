@@ -32,12 +32,12 @@ mod tick;
 mod wnd;
 
 use draw::*;
-pub(crate) use bar_critter::{critter_bar, critter_slot, critter_tick};
+pub(crate) use bar_critter::{critter_bar, critter_click, critter_slot, critter_tick};
 pub(crate) use feed::{keys, note, remind, update};
 use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
 use layout::*;
-pub(crate) use layout::{alerting, alerts_enabled, hud_on, preview_size, SIZES};
+pub(crate) use layout::{alerting, alerts_enabled, hud_on, is_island, preview_size, SIZES};
 use layout::hit;
 use tick::*;
 pub(crate) use glass::behind_changed;
@@ -115,6 +115,7 @@ enum Btn {
     Timer,
     Date, // the date under the clock: opens the month
     App(usize), // an app's volume row under the open island
+    Critter,    // the critter of the open island: to its session's terminal
     Deny,
     Term,
     Allow,
@@ -358,8 +359,21 @@ mod tests {
     #[test]
     fn every_critter_picture_is_20_cells_wide() {
         use crate::agent::sessions::Mood;
-        for (mood, frame) in [(Mood::Idle, 0), (Mood::Done, 0), (Mood::Asking, 0), (Mood::Working, 0), (Mood::Working, 1), (Mood::Working, 3)] {
-            assert!(critter::art(mood, frame).iter().all(|row| row.len() == 20), "{mood:?} {frame}");
+        use super::critter::Act::{At, Dances, Sleeps};
+        for (act, frame) in [(At(Mood::Idle), 0), (At(Mood::Done), 0), (At(Mood::Asking), 0), (At(Mood::Working), 0), (At(Mood::Working), 1), (At(Mood::Working), 3), (Dances, 0), (Dances, 1), (Sleeps, 0)] {
+            assert!(critter::art(act, frame).iter().all(|row| row.len() == 20), "{act:?} {frame}");
+        }
+    }
+
+    #[test]
+    fn the_critter_dances_to_music_and_sleeps_after_ten_quiet_minutes() {
+        use crate::agent::sessions::Mood;
+        use super::critter::{Act, act};
+        assert_eq!(act(Mood::Idle, false, 0), Act::At(Mood::Idle));
+        assert_eq!(act(Mood::Idle, false, 600_000), Act::Sleeps);
+        assert_eq!(act(Mood::Idle, true, 600_000), Act::Dances);
+        for mood in [Mood::Done, Mood::Working, Mood::Asking] {
+            assert_eq!(act(mood, true, 600_000), Act::At(mood));
         }
     }
 

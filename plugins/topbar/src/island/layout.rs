@@ -249,6 +249,13 @@ pub(super) fn hit(r: &RECT, x: i32, y: i32) -> bool {
     x >= r.left && x < r.right && y >= r.top && y < r.bottom
 }
 
+/// Whether `h` is one of the island's windows.
+pub(crate) unsafe fn is_island(h: HWND) -> bool {
+    let mut class = [0u16; 32];
+    let n = GetClassNameW(h, class.as_mut_ptr(), 32).max(0) as usize;
+    String::from_utf16_lossy(&class[..n]) == CLASS
+}
+
 pub(super) fn mmss(ms: i64) -> String {
     let s = (ms / 1000).max(0);
     format!("{}:{:02}", s / 60, s % 60)

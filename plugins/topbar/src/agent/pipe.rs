@@ -14,10 +14,12 @@ use windows_sys::Win32::{
     },
     Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, FlushFileBuffers, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION},
     System::{
+        Console::{ATTACH_PARENT_PROCESS, AttachConsole, FreeConsole, GetConsoleWindow, GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle},
         Pipes::{ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeServerProcessId, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PeekNamedPipe},
         RemoteDesktop::ProcessIdToSessionId,
         Threading::{GetCurrentProcess, GetCurrentProcessId, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
     },
+    UI::WindowsAndMessaging::{GA_ROOTOWNER, GetAncestor},
 };
 
 const MAX: usize = 1 << 20;
@@ -41,10 +43,31 @@ pub(crate) fn hook() {
     if std::io::stdin().take(MAX as u64).read_to_string(&mut text).is_err() {
         return;
     }
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')) else { return };
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')) else { return };
     let asks = value.get("hook_event_name").and_then(|v| v.as_str()) == Some("PermissionRequest");
+    if let (Some(map), Some(window)) = (value.as_object_mut(), console_window()) {
+        map.insert("console_window".into(), window.into());
+    }
     if let Some(out) = send(&(value.to_string() + "\n"), asks).and_then(|r| event::decision(&r)) {
         print!("{out}");
+    }
+}
+
+/// The window of the terminal Claude Code runs in: it starts this exe itself, without a shell, so its console is the
+/// parent's. Only once stdin is read: attaching may swap the standard handles, so they are kept and put back and the
+/// card's answer still goes out on stdout. None when there is no console to attach to.
+fn console_window() -> Option<isize> {
+    unsafe {
+        let kept = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|which| (which, GetStdHandle(which)));
+        if AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
+            return None;
+        }
+        let window = GetAncestor(GetConsoleWindow(), GA_ROOTOWNER); // Windows Terminal's own, behind its hidden console one
+        FreeConsole();
+        for (which, handle) in kept {
+            SetStdHandle(which, handle);
+        }
+        (!window.is_null()).then_some(window as isize)
     }
 }
 
@@ -219,6 +242,7 @@ fn apply(a: &mut super::Agent, e: event::Event, now: u64, ask: Option<(u64, std:
         a.card = None;
     }
     sessions::note(&mut a.sessions, &e, now);
+    a.active = now;
     match e.name.as_str() {
         "Stop" => a.notice = Some(format!("{} · {}", e.project, t!("готово", "done", de: "fertig", ar: "تم", zh: "完成", tw: "完成", es: "listo", uk: "готово"))),
         "PermissionRequest" => {
@@ -260,8 +284,8 @@ mod tests {
 
     #[test]
     fn a_card_goes_when_the_terminal_answered() {
-        let mut a = super::super::Agent { card: None, sessions: Vec::new(), notice: None };
-        let e = |name: &str, cmd: &str| event::Event { name: name.into(), session: "s".into(), project: "p".into(), tool: "Bash".into(), input: serde_json::json!({ "command": cmd }) };
+        let mut a = super::super::Agent { card: None, sessions: Vec::new(), notice: None, active: 0 };
+        let e = |name: &str, cmd: &str| event::Event { name: name.into(), session: "s".into(), project: "p".into(), tool: "Bash".into(), input: serde_json::json!({ "command": cmd }), window: 0 };
         let (tx, _rx) = channel();
         assert!(apply(&mut a, e("PermissionRequest", "ls"), 1, Some((1, tx.clone()))));
         assert!(!apply(&mut a, e("PermissionRequest", "rm"), 1, Some((2, tx))), "one at a time");

@@ -1,6 +1,7 @@
 //! topbar: the critter on the Oxid dock itself, right of the Claude pill. The open island's one is critter::block.
 use super::*;
 use crate::agent::sessions::Mood;
+use super::critter::Act;
 
 /// One cell on the bar, device px: a whole number, 12 rows fill about 70 % of the bar.
 fn cell() -> i32 {
@@ -23,10 +24,26 @@ pub(crate) unsafe fn critter_bar(dc: HDC, h: i32, hot: i32) {
     }
 }
 
+/// A click on the critter, here or in the open island: the most urgent session's terminal comes forward (a finished
+/// one then counts as seen). Without one, or with its window gone, the Claude field opens.
+pub(crate) unsafe fn critter_click() {
+    // the number comes from a process with the user's rights: it is only ever brought forward
+    let window = crate::agent::visit(now()) as HWND;
+    if IsWindow(window) != 0 && IsWindowVisible(window) != 0 {
+        if IsIconic(window) != 0 {
+            ShowWindowAsync(window, SW_RESTORE); // never wait for a busy app on the bar's thread
+        }
+        winrust_common::fg::force(window);
+    } else {
+        crate::claude_field::open();
+    }
+    critter_tick(); // the check goes at once
+}
+
 /// Another picture: only the critter's cell is painted again. Its own timer runs only while it moves; the bar's 1 s
 /// tick and every hook event come here too, so at rest nothing is drawn.
 pub(crate) unsafe fn critter_tick() {
-    thread_local! { static SHOWN: Cell<(Mood, usize)> = const { Cell::new((Mood::Idle, 0)) }; }
+    thread_local! { static SHOWN: Cell<(Act, usize)> = const { Cell::new((Act::At(Mood::Idle), 0)) }; }
     let bar = BAR.load(Relaxed) as HWND;
     let (x, w) = critter_slot();
     let new = critter::pose(now());
@@ -35,9 +52,12 @@ pub(crate) unsafe fn critter_tick() {
         GetClientRect(bar, &mut c);
         InvalidateRect(bar, &RECT { left: x, right: x + w, ..c }, 0);
     }
-    if w > 0 && new.0 == Mood::Working && winrust_common::motion::enabled() {
-        SetTimer(bar, CRITTER_TIMER, 200, None);
-    } else {
-        KillTimer(bar, CRITTER_TIMER);
+    match critter::pace(new.0).filter(|_| w > 0) {
+        Some((_, ms)) => {
+            SetTimer(bar, CRITTER_TIMER, ms, None);
+        }
+        None => {
+            KillTimer(bar, CRITTER_TIMER);
+        }
     }
 }
