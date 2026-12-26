@@ -54,5 +54,5 @@ pub(crate) static PICTURE: std::sync::OnceLock<std::path::PathBuf> = std::sync::
 pub(crate) use capture::{aside, forget, home, note, refresh, room};
 pub(crate) use gpu::{ready, stop, warm};
 pub(crate) use strip::repaint_strip;
-pub(crate) use surface::{base, finish, present};
+pub(crate) use surface::{base, finish, present, try_base};
 pub(crate) use tilt_fill::{Span, adopt, fill, frame, release, tilt};

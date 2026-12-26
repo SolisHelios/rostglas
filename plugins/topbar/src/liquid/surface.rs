@@ -4,14 +4,25 @@ use super::*;
 use super::capture::{Area, CACHE, HOME, ROOM, bar_capture_area, cut, flat, grab_for, keep, look_again, take_look, trace};
 use super::fade::{Key, fade_frame};
 use super::gpu::{FAILS, Job, PAUSED, READY, STATE, TX};
+use super::strip::picture;
 use super::tilt_fill::{TILT, show_tilted};
 
 /// Fills the frame of a surface (`bits`: `w` x `h` BGRA pixels) with its glass: the whole client area is one shape
 /// with corners of `radius` px. `live`: the surface stays on screen (the dock, its notch), so its screen copy is taken
 /// again after `refresh`. The dock's copy spans the screen's width: its width changes.
 pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i32, mat: Mat, live: bool) {
+    bake(hwnd, bits, w, h, radius, mat, live, true);
+}
+
+/// `base` that never waits and never bakes the plain fill: false, the frame untouched, while there is no glass of this
+/// size (the worker has the surface painted again when its answer is there).
+pub(crate) unsafe fn try_base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i32, mat: Mat, live: bool) -> bool {
+    bake(hwnd, bits, w, h, radius, mat, live, false)
+}
+
+unsafe fn bake(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i32, mat: Mat, live: bool, patient: bool) -> bool {
     if bits.is_null() || w <= 0 || h <= 0 {
-        return;
+        return false;
     }
     let frame = std::slice::from_raw_parts_mut(bits, (w * h) as usize);
     let cfg = winrust_common::style::glass_cfg();
@@ -141,7 +152,7 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
                 let mut hung = false;
                 if let Some((of, got, since)) = asked {
                     made = of;
-                    match got.recv_timeout(Duration::from_millis(if old { 0 } else { 150 })) {
+                    match got.recv_timeout(Duration::from_millis(if old || !patient { 0 } else { 150 })) {
                         Ok(px) => glass = Some(px).filter(|px| px.len() == (lw * lh * 4) as usize),
                         Err(RecvTimeoutError::Timeout) => {
                             hung = since.elapsed() >= Duration::from_secs(1);
@@ -160,16 +171,22 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
                         FAILS.store(0, Relaxed);
                         PAUSED.store(crate::now_ms() + 30_000, Relaxed);
                     }
-                    if old {
+                    if old || !patient {
                         e.key = Key::default();
                         trace("late", t0, w, h);
                         if e.asked.is_none() {
                             InvalidateRect(hwnd, std::ptr::null(), 0); // dropped or not taken: asks again
                         }
-                        frame.copy_from_slice(&e.baked);
-                        return;
+                        if old { frame.copy_from_slice(&e.baked); }
+                        return old;
                     }
                 }
+            }
+            if !patient && glass.is_none() {
+                // no GPU for now: glass of this size from before still serves
+                let old = gpu && e.baked.len() == frame.len();
+                if old { frame.copy_from_slice(&e.baked); }
+                return old;
             }
             let mut baked = vec![0xFF00_0000 | flat(mat, light); frame.len()];
             if let Some(px) = &glass {
@@ -207,7 +224,8 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
             trace(if glass.is_some() { "glass" } else { "plain" }, t0, w, h);
         }
         frame.copy_from_slice(&e.baked);
-    });
+        true
+    })
 }
 
 /// The alpha of a frame painted over `base` put right (see `present`, which also shows it): for a window that shows
@@ -280,21 +298,3 @@ pub(crate) unsafe fn present(hwnd: HWND, dc: HDC, bits: *mut u32, w: i32, h: i32
     UpdateLayeredWindow(hwnd, null_mut(), &dst, &size, dc, &src, 0, &blend, ULW_ALPHA);
     trace("present", t0, w, h);
 }
-
-/// `topbar --preview <panel>` with OXID_PREVIEW_SHOT=<file.bmp>: every frame is written to that file instead of
-/// A frame as a 32-bit BMP, top row first (the alpha is the glass's own).
-pub(super) fn picture(file: &std::path::Path, frame: &[u32], w: i32, h: i32) {
-    let bytes = frame.len() as u32 * 4;
-    let mut out = Vec::with_capacity(54 + bytes as usize);
-    out.extend_from_slice(b"BM");
-    for v in [54 + bytes, 0, 54, 40, w as u32, (-h) as u32] {
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-    out.extend_from_slice(&[1, 0, 32, 0]); // one plane, 32 bits
-    for v in [0u32, bytes, 2835, 2835, 0, 0] {
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-    out.extend(frame.iter().flat_map(|p| p.to_le_bytes()));
-    let _ = std::fs::write(file, out);
-}
-
