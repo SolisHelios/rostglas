@@ -216,7 +216,7 @@ fn claude_exe() -> Option<PathBuf> {
 /// The text as claude.exe's one argument: a leading "-" would be a switch and a single word may be a command
 /// ("update"), a space in front makes both plain text.
 fn prompt(typed: &str) -> String {
-    let plain = typed.contains(' ') && !typed.starts_with('-');
+    let plain = typed.starts_with('/') || (typed.contains(' ') && !typed.starts_with('-')); // "/x": a slash command
     if plain { typed.to_string() } else { format!(" {typed}") }
 }
 
@@ -246,6 +246,7 @@ mod tests {
     fn a_prompt_reads_as_neither_switch_nor_command() {
         assert_eq!(prompt("-p alles"), " -p alles");
         assert_eq!(prompt("update"), " update");
+        assert_eq!(prompt("/clear"), "/clear");
         assert_eq!(prompt("was ist \"neu\"?"), "was ist \"neu\"?");
     }
 }
