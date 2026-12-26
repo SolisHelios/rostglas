@@ -9,6 +9,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
         _ if wp == 41 => mac::width_step(hwnd),
         _ if wp == 43 => {
             KillTimer(hwnd, 43);
+            island::behind_changed();
             liquid::refresh(hwnd);
             InvalidateRect(hwnd, null(), 0);
         }

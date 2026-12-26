@@ -45,7 +45,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     gp_rounded(dc, inset, iy, w as f32 - 2.0 * inset, ih, (radius - 2.0 * inset).max(1.0), notch(), 0xFF00_0000 | dib(bg));
     if crate::mac() && lh > NUB.1 + 1.0 {
         GdiFlush();
-        glass::paint(hwnd, px, &mask, w, h, gap);
+        glass::paint(hwnd, px, w, h, radius, gap);
     }
     SetBkMode(dc, TRANSPARENT as i32);
     winrust_common::dwrite::begin_text_frame(dc, w, h); // one pass for all the labels: an open frame draws a dozen

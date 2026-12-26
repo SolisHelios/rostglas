@@ -51,7 +51,7 @@ mod liquid_tests;
 /// Optional output path for saving the rendered surface frame (`--picture`).
 pub(crate) static PICTURE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
-pub(crate) use capture::{aside, forget, home, note, refresh};
+pub(crate) use capture::{aside, forget, home, note, refresh, room};
 pub(crate) use gpu::{ready, stop, warm};
 pub(crate) use strip::repaint_strip;
 pub(crate) use surface::{base, finish, present};

@@ -107,6 +107,7 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
             island::wake(); // back on top of the newly active app at once
             shelf::update(); // the dot under the app in front
             fs_update(bar); // EVENT_SYSTEM_FOREGROUND: the active button and fullscreen may change
+            if mac_dock() { mac::front_changed(bar); }
             true
         }
         0x8001 => known(),                                                   // destroyed: it can no longer be asked anything, but it may be one of ours

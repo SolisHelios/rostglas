@@ -42,6 +42,13 @@ pub(crate) fn home(at: Option<(i32, i32)>) {
     HOME.set(at);
 }
 
+thread_local! { pub(super) static ROOM: std::cell::Cell<Option<[i32; 4]>> = const { std::cell::Cell::new(None) }; }
+
+/// The most the next `base`'s window will ever take of the screen: the copy is made that big at once.
+pub(crate) fn room(all: Option<[i32; 4]>) {
+    ROOM.set(all);
+}
+
 /// Forgets a window that closed.
 pub(crate) fn forget(hwnd: HWND) {
     CACHE.with_borrow_mut(|c| c.remove(&(hwnd as isize)));

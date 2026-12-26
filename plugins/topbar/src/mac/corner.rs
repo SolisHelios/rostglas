@@ -85,6 +85,18 @@ unsafe fn fills(w: HWND) -> bool {
     i18n::style::glass_cfg().fill != (!name.is_empty() && i18n::style::dock_apps().contains(&name))
 }
 
+thread_local! {
+    static FRONT_STOPS: Cell<bool> = const { Cell::new(false) }; // the maximized app in front stops above the dock
+}
+
+/// Another window is in front: the maximized ones behind it follow it. One that filled the screen showed below an app
+/// that stops above the dock, and in the glass. Then the glass looks again, as soon as Windows' animation is over.
+pub(crate) unsafe fn front_changed(bar: HWND) {
+    fit_app(GetForegroundWindow());
+    BTNS.with_borrow(|b| b.iter().flat_map(|b| &b.wins).for_each(|&w| fit_app(w)));
+    SetTimer(bar, 43, 300, None);
+}
+
 /// The frame a maximized window of this bar's screen hangs over the edges by, None for any other window.
 unsafe fn zoomed_here(w: HWND) -> Option<(RECT, i32)> {
     if IsWindowVisible(w) == 0 || IsIconic(w) != 0 || IsZoomed(w) == 0 {
@@ -107,8 +119,11 @@ pub(crate) unsafe fn fit_app(w: HWND) {
     if crate::bare(GetWindowLongW(w, GWL_STYLE) as u32) {
         return; // in full screen (a video): never cut down to the dock
     }
+    if w == GetForegroundWindow() {
+        FRONT_STOPS.set(!fills(w));
+    }
     let sh = crate::barmon::height();
-    let want = if fills(w) { sh } else { sh - bar_h() - dock_gap() } + frame;
+    let want = if fills(w) && !FRONT_STOPS.get() { sh } else { sh - bar_h() - dock_gap() } + frame;
     let bottom = crate::barmon::top() + want;
     if (r.bottom - bottom).abs() > 1 {
         SetWindowPos(w, null_mut(), 0, 0, r.right - r.left, bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS); // a busy app must not hold up the bar
