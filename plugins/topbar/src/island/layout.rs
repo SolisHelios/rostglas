@@ -153,20 +153,27 @@ pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: boo
     }
 }
 
-pub(super) fn compact_dims(wide: bool, stats: bool) -> (f32, f32) {
+/// The pill with music and the stats, logical px: the clock and the equalizer (98), the title, and right behind it the
+/// room for the widest stats. No wider than COMPACT_ALL: a longer title is cut.
+pub(super) fn music_width(title: f32, stats: f32) -> f32 {
+    (98.0 + title + 14.0 + stats + 14.0).ceil().min(COMPACT_ALL.0)
+}
+
+/// `music`: how wide the pill with music and the stats is (music_width).
+pub(super) fn compact_dims(wide: bool, stats: bool, music: f32) -> (f32, f32) {
     match (wide, stats) {
-        (true, true) => COMPACT_ALL,
+        (true, true) => (music, COMPACT_ALL.1),
         (true, false) => COMPACT_WIDE,
         (false, true) => COMPACT_STATS,
         (false, false) => COMPACT,
     }
 }
 
-pub(super) fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
+pub(super) fn dims(s: Size, wide: bool, has_media: bool, music: f32) -> (f32, f32) {
     let (w, h) = match s {
         Size::Hidden => (NUB.0, 2.0),
         Size::Nub => NUB,
-        Size::Compact => compact_dims(wide, stats()),
+        Size::Compact => compact_dims(wide, stats(), music),
         Size::Hud => return alert_dims(alert_scale(), notch()),
         Size::Expanded if has_media => EXPANDED,
         Size::Expanded => EXPANDED_IDLE,

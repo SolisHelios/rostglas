@@ -292,10 +292,17 @@ mod tests {
 
     #[test]
     fn music_and_stats_share_the_pill() {
-        assert_eq!(compact_dims(false, false), COMPACT);
-        assert_eq!(compact_dims(true, false), COMPACT_WIDE);
-        assert_eq!(compact_dims(false, true), COMPACT_STATS);
-        assert_eq!(compact_dims(true, true), COMPACT_ALL);
+        assert_eq!(compact_dims(false, false, 400.0), COMPACT);
+        assert_eq!(compact_dims(true, false, 400.0), COMPACT_WIDE);
+        assert_eq!(compact_dims(false, true, 400.0), COMPACT_STATS);
+        assert_eq!(compact_dims(true, true, 400.0), (400.0, COMPACT_ALL.1));
+    }
+
+    #[test]
+    fn the_pill_is_as_wide_as_its_title_asks() {
+        let (empty, short, long) = (music_width(0.0, 200.0), music_width(20.0, 200.0), music_width(90.0, 200.0));
+        assert!(empty > COMPACT_STATS.0 && empty < short && short < long && long <= COMPACT_ALL.0);
+        assert_eq!(music_width(900.0, 200.0), COMPACT_ALL.0);
     }
 
     #[test]

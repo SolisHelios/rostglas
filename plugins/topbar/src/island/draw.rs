@@ -197,14 +197,21 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             round_fill(dc, RECT { left: sc(12), top: mid - sc(4), right: sc(20), bottom: mid + sc(4) }, accent, sc(8) as f32);
             SelectObject(dc, fonts.small);
             text(dc, &line, RECT { left: sc(28), top: top_pad, right: w - sc(12), bottom: h }, white, DT_LEFT);
-        } else if let Some(m) = m.filter(|m| m.playing && stats() && lw > (COMPACT_STATS.0 + COMPACT_ALL.0) / 2.0) {
-            // the clock, the equalizer with the title, then the stats
+        } else if let Some(m) = m.filter(|m| m.playing && stats()) {
+            // the clock, the equalizer with the title, and the stats right behind it: what is left of the room kept for
+            // the stats lies at both ends. On the way from a narrower pill the same, cut at the right.
+            let line = crate::widgets::island_stats();
+            let (title, room) = music_text(&m.title);
+            let title = title.min(sc(COMPACT_ALL.0 as i32) - sc(126) - room).max(0);
+            let stats_w = text_size(dc, fonts.small, &line).0;
+            let x = ((w - sc(84) - title - sc(14) - stats_w) / 2).max(sc(10));
+            let (from, to) = (x + sc(84), x + sc(84) + title);
             SelectObject(dc, fonts.semi);
-            text(dc, &time, RECT { left: sc(14), top: top_pad, right: sc(70), bottom: h }, white, DT_LEFT);
-            equalizer(dc, sc(72), mid, phase, accent);
+            text(dc, &time, RECT { left: x, top: top_pad, right: x + sc(56), bottom: h }, white, DT_LEFT);
+            equalizer(dc, x + sc(58), mid, phase, accent);
             SelectObject(dc, fonts.small);
-            text(dc, &m.title, RECT { left: sc(98), top: top_pad, right: w - sc(236), bottom: h }, white, DT_LEFT);
-            text(dc, &crate::widgets::island_stats(), RECT { left: w - sc(230), top: top_pad, right: w - sc(14), bottom: h }, dim, DT_RIGHT);
+            text(dc, &m.title, RECT { left: from, top: top_pad, right: to.min(w - sc(12)), bottom: h }, white, DT_LEFT);
+            text(dc, &line, RECT { left: to + sc(14), top: top_pad, right: w - sc(6), bottom: h }, dim, DT_LEFT);
         } else if let Some(m) = m.filter(|m| m.playing) {
             // the clock pill with music: the equalizer on the left, the title on the right
             equalizer(dc, sc(12), mid, phase, accent);

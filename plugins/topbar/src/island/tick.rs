@@ -89,6 +89,11 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
     }
     let cov = covered();
     let show = alerting();
+    // the pill with music and the stats is as wide as its title asks for
+    let music = m.as_ref().filter(|m| m.playing && stats()).map_or(COMPACT_ALL.0, |m| {
+        let (title, line) = music_text(&m.title);
+        music_width(title as f32 / SCALE.get(), line as f32 / SCALE.get())
+    });
     let (hwnd, moving, draw, alert) = ST.with_borrow_mut(|s| {
         // a new track is named for a moment
         let title = m.as_ref().map(|m| m.title.clone()).unwrap_or_default();
@@ -114,7 +119,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             size = Size::Agent;
         }
         let wide = playing && !timer;
-        let (tw, th) = dims(size, wide, m.is_some());
+        let (tw, th) = dims(size, wide, m.is_some(), music);
         // real elapsed time, but never much more than a frame: after a rest the first step would jump half the way
         // Instant, not the tick count: that one only moves every 16 ms, and frames come closer than that
         let at = std::time::Instant::now();
