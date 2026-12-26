@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState};
 
 mod card;
+mod critter;
 mod draw;
 mod feed;
 mod gfx;
@@ -71,8 +72,7 @@ const WM_MIXER: u32 = WM_APP + 45; // the sound sessions have been read
 const NUB: (f32, f32) = (36.0, 4.0); // at rest
 const COMPACT: (f32, f32) = (92.0, 24.0); // the clock (when asked for), a running timer
 const COMPACT_WIDE: (f32, f32) = (172.0, 24.0); // the clock pill while music plays: the equalizer and the title
-const COMPACT_STATS: (f32, f32) = (256.0, 24.0); // the clock pill with the PC's stats (IslandStats)
-const COMPACT_AGENT: (f32, f32) = (300.0, 24.0); // what Claude Code is doing
+const COMPACT_STATS: (f32, f32) = (276.0, 24.0); // the clock pill with the PC's stats (IslandStats)
 const COMPACT_ALL: (f32, f32) = (456.0, 24.0); // music and the PC's stats together
 const HUD: (f32, f32) = (196.0, 28.0); // a change, shown for a moment
 const EXPANDED: (f32, f32) = (304.0, 106.0); // with a player: track, position, controls
@@ -97,7 +97,6 @@ enum Size {
     Compact,
     Hud,
     Expanded,
-    Agent, // the clock pill's place while a Claude Code session is busy
     Card,  // a permission request of Claude Code
 }
 
@@ -342,6 +341,14 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn every_critter_picture_is_16_cells_wide() {
+        use crate::agent::sessions::Mood;
+        for (mood, frame) in [(Mood::Idle, 0), (Mood::Done, 0), (Mood::Asking, 0), (Mood::Working, 0), (Mood::Working, 1), (Mood::Working, 2)] {
+            assert!(critter::art(mood, frame).iter().all(|row| row.len() == 16), "{mood:?} {frame}");
         }
     }
 

@@ -56,9 +56,9 @@ pub(super) fn tick(t: u64) {
     }
 }
 
-/// The island takes `size` now: says which dot it carries. Changes, cards and Claude Code's line have none.
+/// The island takes `size` now: says which dot it carries. Changes and cards have none.
 pub(super) fn place(size: Size) -> Option<Dot> {
-    let dot = SEEN.get().1.filter(|_| !matches!(size, Size::Hud | Size::Agent | Size::Card));
+    let dot = SEEN.get().1.filter(|_| !matches!(size, Size::Hud | Size::Card));
     SHOWN.set(dot);
     dot
 }

@@ -28,7 +28,8 @@ pub(super) unsafe fn music_text(title: &str) -> (i32, i32) {
         if l.1 != scale || l.0 != title {
             let font = island_fonts(1.0).small;
             let dc = CreateCompatibleDC(null_mut());
-            let widths = (text_size(dc, font, title).0, text_size(dc, font, "CPU 100%   RAM 100%   Claude 100%").0);
+            let stats = text_size(dc, font, "CPU 100%   RAM 100%").0 + critter::room() + text_size(dc, font, "Claude 100%").0;
+            let widths = (text_size(dc, font, title).0, stats);
             DeleteDC(dc);
             *l = (title.to_string(), scale, widths);
         }

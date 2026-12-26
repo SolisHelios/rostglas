@@ -2,9 +2,21 @@
 
 use super::*;
 
-/// "CPU 12%   RAM 40%   Claude 34%"
-fn stats_line() -> String {
-    format!("{}   {}", crate::widgets::island_stats(), quota::short(quota::quota(), quota::unix()))
+/// "CPU 12%   RAM 40%", the critter, "Claude 34%" in `r`, in the selected `font`. Returns the width of all of it;
+/// without `ink` (the text's and the critter's colours) it only measures.
+unsafe fn stats_line(dc: HDC, font: HFONT, r: RECT, ink: Option<(u32, u32)>) -> i32 {
+    let system = crate::widgets::island_stats();
+    let claude = quota::short(quota::quota(), quota::unix());
+    let at = r.left + text_size(dc, font, &system).0 + sc(10);
+    let after = at + critter::width() + sc(5);
+    if let Some((dim, white)) = ink {
+        text(dc, &system, r, dim, DT_LEFT);
+        if at + critter::width() <= r.right {
+            critter::paint(dc, at, (r.top + r.bottom) / 2, white);
+        }
+        text(dc, &claude, RECT { left: after.min(r.right), ..r }, dim, DT_LEFT);
+    }
+    after + text_size(dc, font, &claude).0 - r.left
 }
 
 /// Draws the island into a 32-bit top-down DIB and hands it to the layered window.
@@ -63,7 +75,6 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     let timer = timer_end != 0;
     let left_ms = timer_end.saturating_sub(now()) as i64 + 999;
     let asking = agent::lock().card.is_some();
-    let status = agent::status(now());
     if asking && lh > COMPACT.1 + 8.0 {
         card::draw(dc, w, h, top_pad, hot, fonts.semi, fonts.small, card::Colors { bg, white, dim, accent });
     } else if !alert && !asking && lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0 {
@@ -213,17 +224,12 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             text(dc, G_TIMER, RECT { left: sc(8), top: top_pad, right: sc(32), bottom: h }, accent, DT_CENTER);
             SelectObject(dc, fonts.semi);
             text(dc, &mmss(left_ms), RECT { left: sc(30), top: top_pad, right: w - sc(10), bottom: h }, white, DT_CENTER);
-        } else if let Some(line) = status.filter(|_| lw > (COMPACT.0 + COMPACT_STATS.0) / 2.0) {
-            round_fill(dc, RECT { left: sc(12), top: mid - sc(4), right: sc(20), bottom: mid + sc(4) }, accent, sc(8) as f32);
-            SelectObject(dc, fonts.small);
-            text(dc, &line, RECT { left: sc(28), top: top_pad, right: w - sc(12), bottom: h }, white, DT_LEFT);
         } else if let Some(m) = m.filter(|m| m.playing && stats()) {
             // the clock, the equalizer with the title, and the stats right behind it: what is left of the room kept for
             // the stats lies at both ends. On the way from a narrower pill the same, cut at the right.
-            let line = stats_line();
             let (title, room) = music_text(&m.title);
             let title = title.min(sc(COMPACT_ALL.0 as i32) - sc(126) - room).max(0);
-            let stats_w = text_size(dc, fonts.small, &line).0;
+            let stats_w = stats_line(dc, fonts.small, RECT { left: 0, top: 0, right: 0, bottom: 0 }, None);
             let x = ((w - sc(84) - title - sc(14) - stats_w) / 2).max(sc(10));
             let (from, to) = (x + sc(84), x + sc(84) + title);
             SelectObject(dc, fonts.semi);
@@ -231,7 +237,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             equalizer(dc, x + sc(58), mid, phase, accent);
             SelectObject(dc, fonts.small);
             text(dc, &m.title, RECT { left: from, top: top_pad, right: to.min(w - sc(12)), bottom: h }, white, DT_LEFT);
-            text(dc, &line, RECT { left: to + sc(14), top: top_pad, right: w - sc(6), bottom: h }, dim, DT_LEFT);
+            stats_line(dc, fonts.small, RECT { left: to + sc(14), top: top_pad, right: w - sc(6), bottom: h }, Some((dim, white)));
         } else if let Some(m) = m.filter(|m| m.playing) {
             // the clock pill with music: the equalizer on the left, the title on the right
             equalizer(dc, sc(12), mid, phase, accent);
@@ -239,13 +245,13 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             text(dc, &m.title, RECT { left: sc(38), top: top_pad, right: w - sc(12), bottom: h }, white, DT_LEFT);
         } else if stats() && lw > (COMPACT.0 + COMPACT_STATS.0) / 2.0 {
             // the clock, then the processor, the memory and Claude: together in the middle, always the same gap between
-            let line = stats_line();
             let clock = text_size(dc, fonts.semi, &time).0 + sc(14);
-            let x = ((w - clock - text_size(dc, fonts.small, &line).0) / 2).max(sc(10));
+            let stats_w = stats_line(dc, fonts.small, RECT { left: 0, top: 0, right: 0, bottom: 0 }, None);
+            let x = ((w - clock - stats_w) / 2).max(sc(10));
             SelectObject(dc, fonts.semi);
             text(dc, &time, RECT { left: x, top: top_pad, right: x + clock, bottom: h }, white, DT_LEFT);
             SelectObject(dc, fonts.small);
-            text(dc, &line, RECT { left: x + clock, top: top_pad, right: w - sc(6), bottom: h }, dim, DT_LEFT);
+            stats_line(dc, fonts.small, RECT { left: x + clock, top: top_pad, right: w - sc(6), bottom: h }, Some((dim, white)));
         } else {
             SelectObject(dc, fonts.semi);
             text(dc, &time, RECT { left: 0, top: top_pad, right: w, bottom: h }, white, DT_CENTER);

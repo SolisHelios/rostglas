@@ -84,6 +84,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
     let m = media();
     let playing = m.as_ref().is_some_and(|m| m.playing);
     let t = now();
+    critter::tick(t);
     if ST.with_borrow(|s| t < s.out_until) {
         return true; // a screenshot is being taken
     }
@@ -115,8 +116,6 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         };
         if agent::lock().card.is_some() {
             size = Size::Card; // it asks: over everything
-        } else if matches!(size, Size::Nub | Size::Compact | Size::Hidden) && on() && !timer && !cov && agent::status(t).is_some() {
-            size = Size::Agent;
         }
         let wide = playing && !timer;
         let dot = privacy::place(size);

@@ -1,6 +1,6 @@
 //! The pipe between `topbar --hook` (the user's rights) and the running bar (elevated). The client talks only to a
 //! server that is this very exe: another program holding the name gets nothing and can answer nothing.
-use super::{CAN_SHOW, Card, event, lock};
+use super::{CAN_SHOW, Card, event, lock, sessions};
 use std::io::{Read, Write};
 use std::os::windows::{fs::OpenOptionsExt, io::{AsRawHandle, FromRawHandle}};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
@@ -218,16 +218,9 @@ fn apply(a: &mut super::Agent, e: event::Event, now: u64, ask: Option<(u64, std:
     if settled {
         a.card = None;
     }
+    sessions::note(&mut a.sessions, &e, now);
     match e.name.as_str() {
-        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => a.working = Some((event::line(&e), e.session, now)),
-        "Stop" | "SessionEnd" => {
-            if a.working.as_ref().is_some_and(|w| w.1 == e.session) {
-                a.working = None;
-            }
-            if e.name == "Stop" {
-                a.notice = Some(format!("{} · {}", e.project, t!("готово", "done", ar: "تم", zh: "完成", tw: "完成", es: "listo", uk: "готово")));
-            }
-        }
+        "Stop" => a.notice = Some(format!("{} · {}", e.project, t!("готово", "done", ar: "تم", zh: "完成", tw: "完成", es: "listo", uk: "готово"))),
         "PermissionRequest" => {
             // shortcut: one card at a time, a second request stays in its terminal; queue them when that gets in the way
             if let (Some((id, reply)), None) = (ask, &a.card) {
@@ -267,7 +260,7 @@ mod tests {
 
     #[test]
     fn a_card_goes_when_the_terminal_answered() {
-        let mut a = super::super::Agent { card: None, working: None, notice: None };
+        let mut a = super::super::Agent { card: None, sessions: Vec::new(), notice: None };
         let e = |name: &str, cmd: &str| event::Event { name: name.into(), session: "s".into(), project: "p".into(), tool: "Bash".into(), input: serde_json::json!({ "command": cmd }) };
         let (tx, _rx) = channel();
         assert!(apply(&mut a, e("PermissionRequest", "ls"), 1, Some((1, tx.clone()))));
@@ -275,8 +268,8 @@ mod tests {
         apply(&mut a, e("PostToolUse", "other"), 2, None);
         assert!(a.card.is_some(), "another call's end is not this one's");
         apply(&mut a, e("PostToolUse", "ls"), 3, None);
-        assert!(a.card.is_none() && a.working.is_some());
+        assert!(a.card.is_none() && sessions::mood(&a.sessions, 3) == sessions::Mood::Asking, "rm still asks in its terminal");
         apply(&mut a, e("Stop", "ls"), 4, None);
-        assert!(a.working.is_none() && a.notice.is_some());
+        assert!(sessions::mood(&a.sessions, 4) == sessions::Mood::Done && a.notice.is_some());
     }
 }

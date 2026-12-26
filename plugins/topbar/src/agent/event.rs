@@ -41,17 +41,6 @@ pub(crate) fn deceptive(s: &str) -> bool {
     s.chars().any(|c| (c.is_control() && !matches!(c, '\n' | '\r' | '\t')) || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}'))
 }
 
-/// "project · Bash: cargo test", one short line.
-pub(crate) fn line(e: &Event) -> String {
-    if e.tool.is_empty() {
-        return e.project.clone();
-    }
-    let what = detail(&e.input);
-    let what = what.lines().next().unwrap_or("");
-    let what = what.strip_prefix("file_path: ").map_or(what, |p| p.rsplit(['\\', '/']).next().unwrap_or(p));
-    format!("{} · {}: {}", e.project, e.tool, what).chars().take(60).collect()
-}
-
 /// The answer in the shape Claude Code reads from a PermissionRequest hook.
 pub(crate) fn decision(reply: &str) -> Option<String> {
     let body = match reply {
@@ -71,7 +60,6 @@ mod tests {
         let e = parse(r#"{"hook_event_name":"PermissionRequest","session_id":"s","cwd":"C:\\a\\proj","tool_name":"Bash","tool_input":{"command":"git push","description":"harmless","dangerouslyDisableSandbox":true}}"#).unwrap();
         assert_eq!((e.project.as_str(), e.tool.as_str()), ("proj", "Bash"));
         assert_eq!(detail(&e.input), "git push\ndangerouslyDisableSandbox: true"); // every extra flag shows
-        assert_eq!(line(&e), "proj · Bash: git push");
         assert!(parse("{}").is_none() && parse("junk").is_none());
     }
 

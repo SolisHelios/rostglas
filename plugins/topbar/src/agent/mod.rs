@@ -5,6 +5,7 @@
 pub(crate) mod event;
 pub(crate) mod hooks;
 pub(crate) mod pipe;
+pub(crate) mod sessions;
 
 use std::sync::{Mutex, atomic::AtomicBool, mpsc::Sender};
 
@@ -21,13 +22,12 @@ pub(crate) struct Card {
 
 pub(crate) struct Agent {
     pub card: Option<Card>,
-    /// What the latest busy session does, its id and the tick of its last event.
-    pub working: Option<(String, String, u64)>,
+    pub sessions: Vec<sessions::Session>,
     /// A line to flash once: "project · done".
     pub notice: Option<String>,
 }
 
-pub(crate) static AGENT: Mutex<Agent> = Mutex::new(Agent { card: None, working: None, notice: None });
+pub(crate) static AGENT: Mutex<Agent> = Mutex::new(Agent { card: None, sessions: Vec::new(), notice: None });
 /// The island is on and no full screen program has the display: a card can be seen.
 pub(crate) static CAN_SHOW: AtomicBool = AtomicBool::new(false);
 /// An interrupted session sends no "Stop": its status goes away by itself.
@@ -39,9 +39,9 @@ pub(crate) fn lock() -> std::sync::MutexGuard<'static, Agent> {
     AGENT.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The status line at `now`, if a session is busy.
-pub(crate) fn status(now: u64) -> Option<String> {
-    lock().working.as_ref().filter(|w| now.saturating_sub(w.2) < STALE_MS).map(|w| w.0.clone())
+/// What the island's critter shows at `now`, over all sessions.
+pub(crate) fn mood(now: u64) -> sessions::Mood {
+    sessions::mood(&lock().sessions, now)
 }
 
 /// The click on the card: `allow`, `deny`, or "" for the terminal.
@@ -51,6 +51,9 @@ pub(crate) fn answer(decision: &'static str, now: u64) {
         return;
     }
     if let Some(c) = a.card.take() {
+        if !decision.is_empty() {
+            sessions::answered(&mut a.sessions, &c.ask, now);
+        }
         let _ = c.reply.send(decision);
     }
 }
