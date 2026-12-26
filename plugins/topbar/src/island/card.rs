@@ -5,12 +5,13 @@ use crate::agent::event;
 pub(super) const SIZE: (f32, f32) = (380.0, 160.0);
 const TEXT: (i32, i32) = (348, 64); // the box for the call, logical px
 
-/// Deny, "In terminal" and Allow along the bottom.
+/// Deny, "In terminal" and Allow along the bottom; Allow takes half the width.
 pub(super) fn buttons(w: i32, h: i32) -> [(RECT, Btn); 3] {
     let gap = sc(8);
-    let bw = (w - sc(32) - 2 * gap) / 3;
-    let at = |i: i32| RECT { left: sc(16) + i * (bw + gap), top: h - sc(40), right: sc(16) + i * (bw + gap) + bw, bottom: h - sc(12) };
-    [(at(0), Btn::Deny), (at(1), Btn::Term), (at(2), Btn::Allow)]
+    let all = w - sc(32) - 2 * gap;
+    let (bw, step) = (all / 4, all / 4 + gap);
+    let at = |left: i32, width: i32| RECT { left, top: h - sc(40), right: left + width, bottom: h - sc(12) };
+    [(at(sc(16), bw), Btn::Deny), (at(sc(16) + step, bw), Btn::Term), (at(sc(16) + 2 * step, all - 2 * bw), Btn::Allow)]
 }
 
 pub(super) struct Colors {
@@ -57,10 +58,10 @@ pub(super) unsafe fn draw(dc: HDC, w: i32, h: i32, top: i32, hot: Option<Btn>, t
     for (r, b) in buttons(w, h) {
         let is_hot = hot == Some(b);
         let (label, fill, ink) = match b {
-            Btn::Deny => (t!("Отклонить", "Deny", ar: "رفض", zh: "拒绝", tw: "拒絕", es: "Denegar", uk: "Відхилити"), mix(c.bg, c.white, if is_hot { 0.22 } else { 0.11 }), c.white),
-            Btn::Term => (t!("В терминале", "In terminal", ar: "في الطرفية", zh: "在终端中", tw: "在終端機中", es: "En la terminal", uk: "У терміналі"), mix(c.bg, c.white, if is_hot { 0.22 } else { 0.11 }), c.white),
-            _ if !fits => (t!("Не помещается", "Too long", ar: "طويل جدًا", zh: "内容过长", tw: "內容過長", es: "Demasiado largo", uk: "Не вміщується"), mix(c.bg, c.white, 0.05), c.dim),
-            _ => (t!("Разрешить", "Allow", ar: "سماح", zh: "允许", tw: "允許", es: "Permitir", uk: "Дозволити"), mix(c.bg, c.accent, if !ready { 0.25 } else if is_hot { 0.85 } else { 0.65 }), if ready { c.white } else { c.dim }),
+            Btn::Deny => (t!("Отклонить", "Deny", de: "Ablehnen", ar: "رفض", zh: "拒绝", tw: "拒絕", es: "Denegar", uk: "Відхилити"), mix(c.bg, c.white, if is_hot { 0.22 } else { 0.11 }), c.white),
+            Btn::Term => (t!("В терминале", "In terminal", de: "Im Terminal", ar: "في الطرفية", zh: "在终端中", tw: "在終端機中", es: "En terminal", uk: "У терміналі"), mix(c.bg, c.white, if is_hot { 0.22 } else { 0.11 }), c.white),
+            _ if !fits => (t!("Не помещается", "Too long", de: "Zu lang", ar: "طويل جدًا", zh: "内容过长", tw: "內容過長", es: "Demasiado largo", uk: "Не вміщується"), mix(c.bg, c.white, 0.05), c.dim),
+            _ => (t!("Разрешить", "Allow", de: "Erlauben", ar: "سماح", zh: "允许", tw: "允許", es: "Permitir", uk: "Дозволити"), mix(c.bg, c.accent, if !ready { 0.25 } else if is_hot { 0.85 } else { 0.65 }), if ready { c.white } else { c.dim }),
         };
         round_fill(dc, r, fill, (r.bottom - r.top) as f32);
         text(dc, label, r, ink, DT_CENTER);
