@@ -5,13 +5,14 @@ use crate::agent::event;
 pub(super) const SIZE: (f32, f32) = (380.0, 160.0);
 const TEXT: (i32, i32) = (348, 64); // the box for the call, logical px
 
-/// Deny, "In terminal" and Allow along the bottom; Allow takes half the width.
+/// Allow, Deny and "In terminal" along the bottom; Allow takes half the width.
 pub(super) fn buttons(w: i32, h: i32) -> [(RECT, Btn); 3] {
     let gap = sc(8);
     let all = w - sc(32) - 2 * gap;
-    let (bw, step) = (all / 4, all / 4 + gap);
+    let (bw, rest) = (all / 4, all - 2 * (all / 4));
     let at = |left: i32, width: i32| RECT { left, top: h - sc(40), right: left + width, bottom: h - sc(12) };
-    [(at(sc(16), bw), Btn::Deny), (at(sc(16) + step, bw), Btn::Term), (at(sc(16) + 2 * step, all - 2 * bw), Btn::Allow)]
+    let deny = sc(16) + rest + gap;
+    [(at(sc(16), rest), Btn::Allow), (at(deny, bw), Btn::Deny), (at(deny + bw + gap, bw), Btn::Term)]
 }
 
 pub(super) struct Colors {

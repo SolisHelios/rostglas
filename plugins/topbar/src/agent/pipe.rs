@@ -220,7 +220,7 @@ fn apply(a: &mut super::Agent, e: event::Event, now: u64, ask: Option<(u64, std:
     }
     sessions::note(&mut a.sessions, &e, now);
     match e.name.as_str() {
-        "Stop" => a.notice = Some(format!("{} · {}", e.project, t!("готово", "done", ar: "تم", zh: "完成", tw: "完成", es: "listo", uk: "готово"))),
+        "Stop" => a.notice = Some(format!("{} · {}", e.project, t!("готово", "done", de: "fertig", ar: "تم", zh: "完成", tw: "完成", es: "listo", uk: "готово"))),
         "PermissionRequest" => {
             // shortcut: one card at a time, a second request stays in its terminal; queue them when that gets in the way
             if let (Some((id, reply)), None) = (ask, &a.card) {
