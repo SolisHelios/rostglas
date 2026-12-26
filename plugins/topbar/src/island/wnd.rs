@@ -49,11 +49,11 @@ pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
     }
     let (w, hh, timer) = ST.with_borrow(|s| (sc(s.w as i32), sc(s.h as i32), s.timer_end != 0));
     let (has_media, rows) = (media().is_some(), mixer::count());
-    let bh = mixer::body(hh, has_media, rows);
+    let (bh, top) = mixer::split(hh, has_media, rows);
     if !has_controls(bh) {
         return None;
     }
-    buttons(w, bh, has_media, timer, DATE_W.get()).into_iter().chain(mixer::slots(w, bh, hh, rows)).find(|(r, _)| hit(r, x, y))
+    buttons(w, bh, has_media, timer, DATE_W.get()).into_iter().chain(mixer::slots(w, top, hh, rows)).find(|(r, _)| hit(r, x, y))
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {

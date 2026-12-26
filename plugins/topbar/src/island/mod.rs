@@ -24,6 +24,7 @@ mod glass;
 mod layout;
 mod mixer;
 mod privacy;
+mod quota;
 mod screens;
 mod tick;
 mod wnd;
@@ -342,6 +343,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_quota_reads_rounded_and_runs_out_with_its_window() {
+        let q = quota::parse(r#"{"five":34.5,"five_reset":2000,"week":12.0,"week_reset":900,"at":820}"#);
+        assert_eq!(quota::short(Some(q), 1000), "Claude 35%");
+        assert_eq!(quota::short(Some(q), 2000), "Claude –");
+        let line = quota::long(q, 1000);
+        assert!(line.contains("35 %") && line.contains('–') && line.contains(" 3 ") && !line.contains("12 %"), "{line}");
+        assert_eq!(quota::short(Some(quota::parse("{broken")), 1000), "Claude –");
+        assert_eq!(quota::short(None, 1000), "Claude –");
     }
 
     #[test]

@@ -61,22 +61,20 @@ fn rates_need_two_readings_and_stay_until_the_next() {
     assert_eq!(rates(&mut last, at(3, 0, 700)), Some((0, 0))); // an adapter went away
 }
 
-/// The island's line, "CPU 12%  RAM 40%  ↓2K ↑15K", read at most once a second. It keeps its own last readings: the
-/// bar's pills keep theirs, and two readers of one pair would each measure only part of the interval.
+/// The island's "CPU 12%   RAM 40%", read at most once a second. It keeps its own last reading: the bar's pills keep
+/// theirs, and two readers of one would each measure only part of the interval.
 pub(crate) fn island_stats() -> String {
     type Last = (std::time::Instant, (u64, u64), String);
-    static NET: Mutex<Rates> = Mutex::new(None);
     static LAST: Mutex<Option<Last>> = Mutex::new(None);
     let mut last = LAST.lock().unwrap();
     let now = std::time::Instant::now();
     if let Some(l) = last.as_ref().filter(|l| now.duration_since(l.0).as_millis() < 1000) {
         return l.2.clone();
     }
-    let (cpu, net, mem) = (cpu_times(), rates(&mut NET.lock().unwrap(), net_octets()), mem_load());
-    // a rate needs two readings
+    let (cpu, mem) = (cpu_times(), mem_load());
+    // the processor's load needs two readings
     let load = last.as_ref().map_or("–".into(), |l| format!("{}%", busy(l.1, cpu)));
-    let (down, up) = net.map_or(("–".into(), "–".into()), |(d, u)| (rate(d), rate(u)));
-    let text = format!("CPU {load}   RAM {mem}%   ↓{down} ↑{up}");
+    let text = format!("CPU {load}   RAM {mem}%");
     *last = Some((now, cpu, text.clone()));
     text
 }

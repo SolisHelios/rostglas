@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// "CPU 12%   RAM 40%   Claude 34%"
+fn stats_line() -> String {
+    format!("{}   {}", crate::widgets::island_stats(), quota::short(quota::quota(), quota::unix()))
+}
+
 /// Draws the island into a 32-bit top-down DIB and hands it to the layered window.
 pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: bool) {
     let zoom = if alert { alert_scale() } else { 1.0 };
@@ -64,7 +69,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     } else if !alert && !asking && lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0 {
         // open; with volume rows under it, the rest lays out as if the island ended above them
         let apps = mixer::rows();
-        let (full, h) = (h, mixer::body(h, m.is_some(), apps.len()));
+        let (full, (h, rows_top)) = (h, mixer::split(h, m.is_some(), apps.len()));
         let y = |v: i32| top_pad + sc(v);
         let btns = buttons(w, h, m.is_some(), timer, DATE_W.get());
         let muted = VOL.get().1;
@@ -127,8 +132,13 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                 }
             }
         }
+        let under = mixer::row(w, h - sc(4));
+        if let Some(q) = quota::quota().filter(|_| under.bottom <= full) {
+            SelectObject(dc, fonts.small);
+            text(dc, &quota::long(q, quota::unix()), RECT { left: under.left + sc(6), right: under.right - sc(6), ..under }, dim, DT_LEFT);
+        }
         if has_controls(h) {
-            for (r, b) in btns.iter().chain(&mixer::slots(w, h, full, apps.len())) {
+            for (r, b) in btns.iter().chain(&mixer::slots(w, rows_top, full, apps.len())) {
                 let d = (r.bottom - r.top) as f32;
                 let is_hot = hot == Some(*b);
                 SelectObject(dc, fonts.glyph);
@@ -210,7 +220,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         } else if let Some(m) = m.filter(|m| m.playing && stats()) {
             // the clock, the equalizer with the title, and the stats right behind it: what is left of the room kept for
             // the stats lies at both ends. On the way from a narrower pill the same, cut at the right.
-            let line = crate::widgets::island_stats();
+            let line = stats_line();
             let (title, room) = music_text(&m.title);
             let title = title.min(sc(COMPACT_ALL.0 as i32) - sc(126) - room).max(0);
             let stats_w = text_size(dc, fonts.small, &line).0;
@@ -228,8 +238,8 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             SelectObject(dc, fonts.small);
             text(dc, &m.title, RECT { left: sc(38), top: top_pad, right: w - sc(12), bottom: h }, white, DT_LEFT);
         } else if stats() && lw > (COMPACT.0 + COMPACT_STATS.0) / 2.0 {
-            // the clock, then the processor, the memory and the network: together in the middle, always the same gap between
-            let line = crate::widgets::island_stats();
+            // the clock, then the processor, the memory and Claude: together in the middle, always the same gap between
+            let line = stats_line();
             let clock = text_size(dc, fonts.semi, &time).0 + sc(14);
             let x = ((w - clock - text_size(dc, fonts.small, &line).0) / 2).max(sc(10));
             SelectObject(dc, fonts.semi);

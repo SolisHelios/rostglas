@@ -19,7 +19,7 @@ pub(super) unsafe fn long_date() -> String {
     String::from_utf16_lossy(&b[..n])
 }
 
-/// The widths of `title` and of the widest stats line (widgets::island_stats) in the island's small font, window px.
+/// The widths of `title` and of the widest stats line (draw::stats_line) in the island's small font, window px.
 /// The readings change every second, the pill's width must not. Measured anew only for another title or scale.
 pub(super) unsafe fn music_text(title: &str) -> (i32, i32) {
     thread_local! { static LAST: RefCell<(String, u32, (i32, i32))> = const { RefCell::new((String::new(), 0, (0, 0))) }; }
@@ -28,7 +28,7 @@ pub(super) unsafe fn music_text(title: &str) -> (i32, i32) {
         if l.1 != scale || l.0 != title {
             let font = island_fonts(1.0).small;
             let dc = CreateCompatibleDC(null_mut());
-            let widths = (text_size(dc, font, title).0, text_size(dc, font, "CPU 100%   RAM 100%   ↓999M ↑999M").0);
+            let widths = (text_size(dc, font, title).0, text_size(dc, font, "CPU 100%   RAM 100%   Claude 100%").0);
             DeleteDC(dc);
             *l = (title.to_string(), scale, widths);
         }

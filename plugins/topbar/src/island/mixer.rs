@@ -59,7 +59,14 @@ pub(super) fn body(h: i32, has_media: bool, rows: usize) -> i32 {
     h.min(sc((base + if notch() { NOTCH_EXTRA } else { 0.0 }) as i32))
 }
 
-fn row(w: i32, top: i32) -> RECT {
+/// Where the content of an open island `h` tall ends, and where its volume rows hang: the quota line lies between.
+pub(super) fn split(h: i32, has_media: bool, apps: usize) -> (i32, i32) {
+    let line = quota::quota().is_some() as usize;
+    let bh = body(h, has_media, apps + line);
+    (bh, bh + line as i32 * sc(ROW_H as i32))
+}
+
+pub(super) fn row(w: i32, top: i32) -> RECT {
     RECT { left: sc(10), top, right: w - sc(10), bottom: top + sc(ROW_H as i32) }
 }
 
