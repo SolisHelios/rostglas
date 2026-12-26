@@ -116,6 +116,14 @@ pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
     c.spawn().is_ok()
 }
 
+/// Starts `exe` with `args` in `cwd` with the desktop user's normal token and never with the caller's admin rights: from
+/// an elevated caller there is no `runas` fallback, so without a token to borrow (UAC off) nothing is started and this is
+/// false. A console program gets a window of its own.
+pub fn executable_args_as_user(exe: &Path, args: &[&str], cwd: Option<&Path>) -> bool {
+    let cmdline = args_cmdline(exe, args);
+    if elevated() { as_session_user(&cmdline, cwd) } else { create_process(&cmdline, cwd) }
+}
+
 /// Opens `path` selected in Windows Explorer using the desktop user's normal token.
 pub fn explorer_select(path: &str) -> bool {
     let Some(arg) = explorer_select_arg(path) else { return false; };
@@ -328,6 +336,12 @@ mod tests {
         assert_eq!(shortcut_line(exe, ""), r#""C:\Program Files\App\App.exe""#);
         let args = r#"--profile-directory="Profile 1" --new-window"#;
         assert_eq!(shortcut_line(exe, args), r#""C:\Program Files\App\App.exe" --profile-directory="Profile 1" --new-window"#);
+    }
+
+    #[test]
+    fn a_quote_and_a_trailing_backslash_stay_inside_their_argument() {
+        let line = args_cmdline(Path::new(r"C:\c.exe"), &[r#"say "hi" \"#, "a&b|c"]);
+        assert_eq!(line, r#""C:\c.exe" "say \"hi\" \\" "a&b|c""#);
     }
 
     #[test]

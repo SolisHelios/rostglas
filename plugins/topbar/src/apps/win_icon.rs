@@ -191,7 +191,7 @@ unsafe fn app_id_icon(pid: u32) -> HICON {
 }
 
 /// Icon of the app a window's AppUserModelID names, from its Start menu entry, cached by id: null if the shell has none.
-unsafe fn app_aumid_icon(aumid: &str) -> HICON {
+pub(crate) unsafe fn app_aumid_icon(aumid: &str) -> HICON {
     let px = icon_px();
     let key = format!("aumid:{}", aumid.to_lowercase());
     cached_aumid_icon(&key, px, || item_icon(&format!(r"shell:AppsFolder\{aumid}"), px))

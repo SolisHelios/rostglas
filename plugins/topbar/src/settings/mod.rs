@@ -125,7 +125,7 @@ mod tests;
 use dialogs::*;
 use draw::paint; // ours, not the bar's of the same name
 use field::*;
-use line::Line;
+pub(crate) use line::Line;
 use nav::*;
 use nav::{activate, frame, hit}; // ours, not the bar's of the same name
 use reset::*;

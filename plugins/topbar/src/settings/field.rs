@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum FieldMode {
+pub(crate) enum FieldMode {
     Import,
     Rename(usize),
     ShotPrefix,

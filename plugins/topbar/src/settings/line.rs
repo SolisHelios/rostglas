@@ -3,8 +3,8 @@ use super::*;
 use std::{collections::VecDeque, ops::Range};
 
 #[derive(Default)]
-pub(super) struct Line {
-    pub(super) text: String,
+pub(crate) struct Line {
+    pub(crate) text: String,
     caret: usize,
     anchor: usize,
     undo: VecDeque<(String, usize, usize)>,
@@ -14,7 +14,7 @@ pub(super) struct Line {
 }
 
 impl Line {
-    pub(super) fn selected(text: String) -> Self {
+    pub(crate) fn selected(text: String) -> Self {
         Self { caret: text.len(), text, ..Self::default() }
     }
 
@@ -22,7 +22,7 @@ impl Line {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
     }
 
-    pub(super) fn collapse(&mut self) {
+    pub(crate) fn collapse(&mut self) {
         self.anchor = self.caret;
     }
 
@@ -63,7 +63,7 @@ impl Line {
         }
     }
 
-    pub(super) fn character(&mut self, unit: u16, limit: usize) {
+    pub(crate) fn character(&mut self, unit: u16, limit: usize) {
         if (0xd800..=0xdbff).contains(&unit) {
             self.high = Some(unit);
             return;
@@ -92,7 +92,7 @@ impl Line {
         }
     }
 
-    pub(super) unsafe fn key(&mut self, h: HWND, vk: u16, mode: Option<FieldMode>, limit: usize) -> bool {
+    pub(crate) unsafe fn key(&mut self, h: HWND, vk: u16, mode: Option<FieldMode>, limit: usize) -> bool {
         let ctrl = GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0;
         let shift = GetKeyState(VK_SHIFT as i32) < 0;
         let mut range = self.range();
@@ -133,7 +133,7 @@ impl Line {
         true
     }
 
-    pub(super) fn point(&mut self, x: i32, extend: bool) {
+    pub(crate) fn point(&mut self, x: i32, extend: bool) {
         if let Some(&(to, _)) = self.stops.iter().min_by_key(|&&(_, px)| (px - x).abs()) {
             self.position(to, extend);
         }
@@ -141,7 +141,7 @@ impl Line {
 
     // Measure and draw with the same selected GDI font. Advances are per UTF-16 code unit,
     // but a mouse press must land on a whole character, including a surrogate pair.
-    pub(super) unsafe fn draw(&mut self, dc: HDC, rect: RECT) {
+    pub(crate) unsafe fn draw(&mut self, dc: HDC, rect: RECT) {
         let p = pal();
         let units: Vec<u16> = self.text.encode_utf16().collect();
         let mut dx = vec![0; units.len() + 1];

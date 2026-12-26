@@ -9,6 +9,8 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         clear_toggle();
     }
     match h {
+        // the Oxid dock's pill is the Claude field
+        SEARCH if left && mac_dock() && mac::search().2 => claude_field::open(),
         // the wide pill is a search field itself: typing goes into it, the results open over it (#228)
         SEARCH if left && lead_keys().iter().filter(|&&k| k == SEARCH).count() > 1 => {
             fly::toggle(fly::Kind::Start);
