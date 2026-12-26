@@ -67,6 +67,7 @@ const NUB: (f32, f32) = (36.0, 4.0); // at rest
 const COMPACT: (f32, f32) = (92.0, 24.0); // the clock (when asked for), a running timer
 const COMPACT_WIDE: (f32, f32) = (172.0, 24.0); // the clock pill while music plays: the equalizer and the title
 const COMPACT_STATS: (f32, f32) = (300.0, 24.0); // the clock pill with the PC's stats (IslandStats)
+const COMPACT_ALL: (f32, f32) = (456.0, 24.0); // music and the PC's stats together
 const HUD: (f32, f32) = (196.0, 28.0); // a change, shown for a moment
 const EXPANDED: (f32, f32) = (304.0, 106.0); // with a player: track, position, controls
 const EXPANDED_IDLE: (f32, f32) = (288.0, 82.0); // nothing playing: the time, the buttons, the date
@@ -286,6 +287,14 @@ mod tests {
             assert!(stays_open(over, IDLE_MS, true)); // a click keeps it longer
             assert!(!stays_open(over, PIN_MS, true)); // but not for good
         }
+    }
+
+    #[test]
+    fn music_and_stats_share_the_pill() {
+        assert_eq!(compact_dims(false, false), COMPACT);
+        assert_eq!(compact_dims(true, false), COMPACT_WIDE);
+        assert_eq!(compact_dims(false, true), COMPACT_STATS);
+        assert_eq!(compact_dims(true, true), COMPACT_ALL);
     }
 
     #[test]

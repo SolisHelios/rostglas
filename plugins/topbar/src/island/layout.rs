@@ -153,13 +153,20 @@ pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: boo
     }
 }
 
+pub(super) fn compact_dims(wide: bool, stats: bool) -> (f32, f32) {
+    match (wide, stats) {
+        (true, true) => COMPACT_ALL,
+        (true, false) => COMPACT_WIDE,
+        (false, true) => COMPACT_STATS,
+        (false, false) => COMPACT,
+    }
+}
+
 pub(super) fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
     let (w, h) = match s {
         Size::Hidden => (NUB.0, 2.0),
         Size::Nub => NUB,
-        Size::Compact if wide => COMPACT_WIDE,
-        Size::Compact if stats() => COMPACT_STATS,
-        Size::Compact => COMPACT,
+        Size::Compact => compact_dims(wide, stats()),
         Size::Hud => return alert_dims(alert_scale(), notch()),
         Size::Expanded if has_media => EXPANDED,
         Size::Expanded => EXPANDED_IDLE,

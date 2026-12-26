@@ -10,7 +10,8 @@ pub(crate) unsafe fn win_meta(w: HWND) -> (String, HICON) {
     let aumid = match win_aumid(w) {
         id if !id.is_empty() => id,
         id if is_app_frame(&exe_of(w)) => store_frame_aumid(w, "").map_or(id, |s| s.to_lowercase()),
-        id => id,
+        // a packaged desktop app (Claude) names itself on its process only; its pin has that id and no path
+        _ => proc_aumid(pid).to_lowercase(),
     };
     let v = (aumid.clone(), win_icon(w, &aumid));
     META.with_borrow_mut(|m| {
