@@ -9,8 +9,9 @@ pub(super) fn targets(name: &str) -> Vec<PathBuf> {
         "Task manager.exe" => vec![tm_dir().join("rtaskmgr-win32.exe")],
         "rs-du.exe" => vec![tm_dir().join(name)],
         "debloat.exe" => vec![tm_dir().join(name), db_dir().join(name)],
-        "topbar.exe" | "reshell.exe" | "oxid-settings.exe" | "rusty-lyrics.exe" => vec![bar_dir().join(name)],
-        "view-bar-spotify.exe" => {
+        "topbar.exe" | "reshell.exe" | "oxid-settings.exe" => vec![bar_dir().join(name)],
+        "rusty-lyrics.exe" if crate::install::EXTRAS => vec![bar_dir().join(name)],
+        "view-bar-spotify.exe" if crate::install::EXTRAS => {
             let mut v = vec![];
             if let Some(d) = crate::install::user_local_appdata() {
                 v.push(d.join(r"WinRust\spotify-widget\view-bar-spotify.exe"));
@@ -34,8 +35,9 @@ pub(super) fn plugin_files(plugin: &str) -> Vec<(&'static str, PathBuf)> {
         "rust-search" => vec![("rs.exe", prog_dir().join("rs.exe")), ("rs-launcher.exe", prog_dir().join("rs-launcher.exe"))],
         "rtaskmgr-win32" => vec![("Task manager.exe", tm_dir().join("rtaskmgr-win32.exe")), ("rs-du.exe", tm_dir().join("rs-du.exe")), ("debloat.exe", tm_dir().join("debloat.exe"))],
         "topbar" => {
-            let mut v = vec![("topbar.exe", bar_dir().join("topbar.exe")), ("reshell.exe", bar_dir().join("reshell.exe")), ("oxid-settings.exe", bar_dir().join("oxid-settings.exe")), ("rusty-lyrics.exe", bar_dir().join("rusty-lyrics.exe")), ("rs-du.exe", tm_dir().join("rs-du.exe"))];
-            if let Some(d) = crate::install::user_local_appdata() {
+            let mut v = vec![("topbar.exe", bar_dir().join("topbar.exe")), ("reshell.exe", bar_dir().join("reshell.exe")), ("oxid-settings.exe", bar_dir().join("oxid-settings.exe")), ("rs-du.exe", tm_dir().join("rs-du.exe"))];
+            if let Some(d) = crate::install::user_local_appdata().filter(|_| crate::install::EXTRAS) {
+                v.push(("rusty-lyrics.exe", bar_dir().join("rusty-lyrics.exe")));
                 v.push(("view-bar-spotify.exe", d.join(r"WinRust\spotify-widget\view-bar-spotify.exe")));
             }
             v

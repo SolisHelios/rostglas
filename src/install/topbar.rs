@@ -2,6 +2,10 @@
 use super::lyrics;
 use crate::*;
 
+/// Rostglas leaves out what WinRust adds to the bar: the Spotify widget, the lyrics and the PowerShell profile block.
+/// Their code stays, so that WinRust's changes still merge.
+pub(crate) const EXTRAS: bool = false;
+
 pub(crate) fn bar_dir() -> PathBuf {
     program_files().join("topbar")
 }
@@ -92,7 +96,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
         let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
         put(&d.join("oxid-settings.exe"), &bar_dir().join("oxid-settings.exe"))?;
         // View Bar Spotify: installed into the signed-in user's profile (its settings.ini lives next to the exe).
-        if let Some(vbs) = vbs_dir() {
+        if let Some(vbs) = vbs_dir().filter(|_| EXTRAS) {
             let _ = fs::create_dir_all(&vbs);
             let _ = run("taskkill", &["/f", "/im", "view-bar-spotify.exe"]);
             soft("view-bar-spotify", put(&d.join("view-bar-spotify.exe"), &vbs.join("view-bar-spotify.exe")));
@@ -131,8 +135,10 @@ pub(crate) fn bar_install() -> Result<(), String> {
             run("reg", &["add", RUN_KEY, "/v", "topbar", "/t", "REG_SZ", "/d", &format!("\"{}\"", dst.display()), "/f"])?;
             let _ = winrust_common::launch::program(&dst.to_string_lossy()); // normal user token, like rs-launcher
         }
-        lyrics_install(d);
-        soft(t!("профиль PowerShell не записан", "PowerShell profile was not written", ar: "لم يُكتب ملف تعريف PowerShell", ja: "PowerShell プロファイルを書き込めませんでした", pt: "o perfil do PowerShell não foi gravado", zh: "PowerShell 配置文件未写入", es: "no se escribió el perfil de PowerShell", de: "Das PowerShell-Profil wurde nicht geschrieben", fr: "le profil PowerShell n’a pas été écrit", tr: "PowerShell profili yazılamadı", tw: "未寫入 PowerShell 設定檔", uk: "профіль PowerShell не записано"), profile_install()); // a shell nicety, must not fail the bar install
+        if EXTRAS {
+            lyrics_install(d);
+            soft(t!("профиль PowerShell не записан", "PowerShell profile was not written", ar: "لم يُكتب ملف تعريف PowerShell", ja: "PowerShell プロファイルを書き込めませんでした", pt: "o perfil do PowerShell não foi gravado", zh: "PowerShell 配置文件未写入", es: "no se escribió el perfil de PowerShell", de: "Das PowerShell-Profil wurde nicht geschrieben", fr: "le profil PowerShell n’a pas été écrit", tr: "PowerShell profili yazılamadı", tw: "未寫入 PowerShell 設定檔", uk: "профіль PowerShell не записано"), profile_install()); // a shell nicety, must not fail the bar install
+        }
         Ok(())
     })
 }
