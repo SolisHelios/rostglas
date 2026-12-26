@@ -147,8 +147,9 @@ pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: boo
     } else {
         match rest {
             1 => Size::Hidden,
-            2 if !covered => Size::Compact,
-            _ => Size::Nub, // also the clock pill over a maximized window: it would sit on the title bar or the tabs
+            2 if covered => Size::Hidden, // the clock pill would sit on a maximized window's title bar or tabs
+            2 => Size::Compact,
+            _ => Size::Nub,
         }
     }
 }

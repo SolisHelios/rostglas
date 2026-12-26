@@ -31,9 +31,9 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     pill_mask(dc, w, h, radius, notch());
     let mask: Vec<u8> = px.iter().map(|p| (p >> 8 & 0xFF) as u8).collect(); // green channel = coverage
 
-    // 2. the content: black in the macOS style (the island is, whatever the dock's glass), else the bar's colours
+    // 2. the content, in the bar's colours; in Oxid it lies on glass
     let p = pal();
-    let (bg, line, white, dim, accent) = if crate::mac() { (rgb(6, 6, 8), rgb(46, 46, 50), rgb(255, 255, 255), rgb(152, 152, 160), p.accent) } else { (p.bg, p.line, p.text, p.dim, p.accent) };
+    let (bg, line, white, dim, accent) = (p.bg, p.line, p.text, p.dim, p.accent);
     // the line at rest is a neutral grey, seen on a light and on a dark screen alike; it turns into the pill as it grows
     let grown = ((lh - NUB.1) / (COMPACT.1 - NUB.1)).clamp(0.0, 1.0);
     let (bg, line) = (mix(mix(bg, white, 0.5), bg, grown), mix(mix(bg, white, 0.5), line, grown));
@@ -43,6 +43,10 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     let inset = sc(1).max(1) as f32;
     let (iy, ih) = if notch() { (0.0, h as f32 - inset) } else { (inset, h as f32 - 2.0 * inset) };
     gp_rounded(dc, inset, iy, w as f32 - 2.0 * inset, ih, (radius - 2.0 * inset).max(1.0), notch(), 0xFF00_0000 | dib(bg));
+    if crate::mac() && lh > NUB.1 + 1.0 {
+        GdiFlush();
+        glass::paint(hwnd, px, &mask, w, h, gap);
+    }
     SetBkMode(dc, TRANSPARENT as i32);
     winrust_common::dwrite::begin_text_frame(dc, w, h); // one pass for all the labels: an open frame draws a dozen
     let fonts = island_fonts(zoom);

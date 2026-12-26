@@ -20,6 +20,7 @@ mod card;
 mod draw;
 mod feed;
 mod gfx;
+mod glass;
 mod layout;
 mod screens;
 mod tick;
@@ -271,8 +272,10 @@ mod tests {
         assert_eq!(target(false, false, 0, false, false, false), Size::Nub);
         assert_eq!(target(false, false, 1, false, false, false), Size::Hidden);
         assert_eq!(target(false, false, 2, false, false, false), Size::Compact);
-        // the clock gets out of a maximized window's way
-        assert_eq!(target(false, false, 2, false, true, false), Size::Nub);
+        // the clock gets out of a maximized window's way, and leaves no empty line there
+        assert_eq!(target(false, false, 2, false, true, false), Size::Hidden);
+        assert_eq!(target(false, false, 2, false, true, true), Size::Hidden);
+        assert_eq!(target(false, false, 0, false, true, false), Size::Nub); // the line was asked for
         assert_eq!(target(false, false, 1, false, false, true), Size::Compact); // the stats show even with nothing at rest
         assert_eq!(target(false, false, 1, false, true, true), Size::Hidden); // not on a maximized window's title bar
         assert_eq!(target(false, false, 1, false, true, false), Size::Hidden);
