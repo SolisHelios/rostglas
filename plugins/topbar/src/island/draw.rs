@@ -211,11 +211,14 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             SelectObject(dc, fonts.small);
             text(dc, &m.title, RECT { left: sc(38), top: top_pad, right: w - sc(12), bottom: h }, white, DT_LEFT);
         } else if stats() && lw > (COMPACT.0 + COMPACT_STATS.0) / 2.0 {
-            // the clock, then the processor, the memory and the network
+            // the clock, then the processor, the memory and the network: together in the middle, always the same gap between
+            let line = crate::widgets::island_stats();
+            let clock = text_size(dc, fonts.semi, &time).0 + sc(14);
+            let x = ((w - clock - text_size(dc, fonts.small, &line).0) / 2).max(sc(10));
             SelectObject(dc, fonts.semi);
-            text(dc, &time, RECT { left: sc(14), top: top_pad, right: sc(70), bottom: h }, white, DT_LEFT);
+            text(dc, &time, RECT { left: x, top: top_pad, right: x + clock, bottom: h }, white, DT_LEFT);
             SelectObject(dc, fonts.small);
-            text(dc, &crate::widgets::island_stats(), RECT { left: sc(70), top: top_pad, right: w - sc(14), bottom: h }, dim, DT_RIGHT);
+            text(dc, &line, RECT { left: x + clock, top: top_pad, right: w - sc(6), bottom: h }, dim, DT_LEFT);
         } else {
             SelectObject(dc, fonts.semi);
             text(dc, &time, RECT { left: 0, top: top_pad, right: w, bottom: h }, white, DT_CENTER);
