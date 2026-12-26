@@ -3,8 +3,8 @@
 Ein eigener Windows-Desktop in Rust mit Glas-Look: Leiste, Startmenü und Suche.
 *A custom Windows desktop shell in Rust with a glass look.*
 
-> **Frühe Baustelle.** Bisher ist das fast unverändertes WinRust v0.8.9. Es gibt noch keine fertige Version zum Herunterladen.
-> *Early work in progress, still almost unchanged WinRust v0.8.9. No releases yet.*
+> **Frühe Baustelle.** Bisher ist das fast unverändertes WinRust (Entwicklungsstand vom 26.12.2026). Es gibt noch keine fertige Version zum Herunterladen.
+> *Early work in progress, still almost unchanged WinRust (development state of 2026-12-26). No releases yet.*
 
 ## Herkunft / Credits
 
