@@ -278,7 +278,7 @@ pub(super) unsafe fn refresh(hwnd: HWND) {
 /// Once a second, as `mac::tick` for the main dock: the glass is made anew when what lies under it moved.
 pub(crate) unsafe fn tick() {
     let fg = GetForegroundWindow();
-    let look = u64::from(i18n::style::glass_cfg().look);
+    let every = i18n::style::glass_cfg().look as u32;
     let age = AGE.get().wrapping_add(1);
     AGE.set(age);
     for (w, _) in bars() {
@@ -287,11 +287,8 @@ pub(crate) unsafe fn tick() {
         }
         let now = mac::under(fg, w);
         let was = STATES.with_borrow_mut(|s| std::mem::replace(&mut s.entry(w as isize).or_default().under, now));
-        let every = liquid::every(w, look) as u32;
         let due = now.0 && every > 0 && age.is_multiple_of(every) && HOT.get().1 == NONE && !fly::any_open();
-        let moved = now.0 != was.0 || (now.0 && now.1 != was.1);
-        if moved { liquid::stir(); }
-        if due || moved {
+        if due || now.0 != was.0 || (now.0 && now.1 != was.1) {
             refresh(w);
         }
     }

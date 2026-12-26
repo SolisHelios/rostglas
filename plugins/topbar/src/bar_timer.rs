@@ -10,7 +10,6 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
         _ if wp == 43 => {
             KillTimer(hwnd, 43);
             island::behind_changed();
-            liquid::stir();
             liquid::refresh(hwnd);
             InvalidateRect(hwnd, null(), 0);
         }

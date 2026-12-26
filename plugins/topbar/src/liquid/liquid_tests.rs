@@ -3,30 +3,6 @@ use super::capture::{ASIDE, Area, AsideSet, CACHE, bar_capture_area, take_look};
 use super::fade::{Cache, fade_frame_with};
 use super::tilt_fill::{TILT, tilted};
 
-#[test]
-fn a_picture_that_stays_is_looked_at_less_often() {
-    assert_eq!([0, 2, 3, 5, 6, u32::MAX].map(|same| spacing(1, same)), [1, 1, 2, 2, 3, 3]);
-    assert_eq!(spacing(0, 100), 0);
-    let hwnd = 0x7778usize as HWND;
-    let at = Area { left: 0, top: 0, right: 2, bottom: 1 };
-    CACHE.with_borrow_mut(|c| {
-        let e = c.entry(hwnd as isize).or_default();
-        for _ in 0..4 {
-            super::capture::keep(e, at, vec![1, 2]);
-        }
-    });
-    assert_eq!(every(hwnd, 2), 4);
-    stir();
-    assert_eq!(every(hwnd, 2), 2);
-    CACHE.with_borrow_mut(|c| {
-        let e = c.get_mut(&(hwnd as isize)).unwrap();
-        e.same = 9;
-        super::capture::keep(e, at, vec![1, 3]);
-    });
-    assert_eq!(every(hwnd, 2), 2);
-    forget(hwnd);
-}
-
 /// The dock's frame over new glass: shown once more as it was, then on its way, then the new frame.
 #[test]
 fn a_frame_over_new_glass_is_blended_in() {

@@ -26,8 +26,6 @@ pub(super) struct Cache {
     pub(super) cap: Area,
     pub(super) cap_px: Vec<u32>,
     pub(super) serial: u64,
-    /// How many copies in a row showed the same as the one before (see `every`).
-    pub(super) same: u32,
     /// The copy is out of date (the dock: something moved behind it).
     pub(super) stale: bool,
     /// A frame of this window is on screen (so a new copy has to leave the window out).

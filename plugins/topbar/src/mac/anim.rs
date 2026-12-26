@@ -90,7 +90,7 @@ pub(crate) unsafe fn tick(hwnd: HWND) {
     thread_local! { static AGE: Cell<u32> = const { Cell::new(0) }; }
     let age = AGE.get() + 1;
     AGE.set(age);
-    let every = liquid::every(hwnd, i18n::style::glass_cfg().look.into()) as u32;
+    let every = i18n::style::glass_cfg().look as u32;
     if over && every > 0 && age.is_multiple_of(every) && HOT.get() == NONE && !fly::any_open() {
         liquid::refresh(hwnd);
         InvalidateRect(hwnd, null(), 0);
@@ -110,7 +110,6 @@ pub(crate) unsafe fn tick(hwnd: HWND) {
     let (look, settle) = look_due(UNDER.replace(now), now, SETTLE.get());
     SETTLE.set(settle);
     if look {
-        liquid::stir();
         liquid::refresh(hwnd);
         InvalidateRect(hwnd, null(), 0);
     }
