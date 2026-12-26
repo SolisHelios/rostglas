@@ -218,7 +218,7 @@ pub(super) unsafe fn paint(hwnd: HWND, px: &mut [u32], w: i32, h: i32, d: f32, g
         }
         (g.painted, g.moving) = (t, moving);
         // what is behind it moves: looked at as often as the dock's glass does (0: only when the window in front changes)
-        let every = cfg.look as u64 * 1000;
+        let every = liquid::every(hwnd, cfg.look as u64 * 1000);
         if !moving && (g.looked == 0 || (every > 0 && t.saturating_sub(g.looked) >= every)) {
             g.looked = t;
             liquid::refresh(hwnd);

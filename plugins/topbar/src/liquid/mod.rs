@@ -39,6 +39,22 @@ pub(crate) enum Mat {
 }
 
 
+/// When the next look behind a surface is due: after `look`, twice that once three copies showed the same, three times
+/// once six did (`look` 0: never, as before).
+fn spacing(look: u64, same: u32) -> u64 {
+    look * u64::from(1 + (same / 3).min(2))
+}
+
+/// `spacing` for the surface of `hwnd`.
+pub(crate) fn every(hwnd: HWND, look: u64) -> u64 {
+    spacing(look, capture::CACHE.with_borrow(|c| c.get(&(hwnd as isize)).map_or(0, |e| e.same)))
+}
+
+/// A window came, went or moved, or the wallpaper changed: every surface looks at the normal pace again.
+pub(crate) fn stir() {
+    capture::CACHE.with_borrow_mut(|c| c.values_mut().for_each(|e| e.same = 0));
+}
+
 mod capture;
 mod fade;
 mod gpu;

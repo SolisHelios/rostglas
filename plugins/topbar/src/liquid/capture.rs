@@ -180,6 +180,9 @@ pub(super) fn keep(e: &mut Cache, at: Area, px: Vec<u32>) {
         e.cap = at;
         e.cap_px = px;
         e.serial = SERIAL.fetch_add(1, Relaxed);
+        e.same = 0;
+    } else {
+        e.same = e.same.saturating_add(1);
     }
 }
 
