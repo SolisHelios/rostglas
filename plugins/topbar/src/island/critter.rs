@@ -119,10 +119,10 @@ const DANCES_RIGHT: Art = [
     "....................",
 ];
 const SLEEPS: Art = [
-    "...............qqq..",
-    "................q...",
-    "...oooooooooo..qqq..",
-    "...oooooooooo.......",
+    "...............qqqq.",
+    ".................q..",
+    "...oooooooooo...q...",
+    "...oooooooooo..qqqq.",
     "...oooooooooo.......",
     ".oookkooookkooo.....",
     ".oooooooooooooo.....",
