@@ -99,6 +99,13 @@ pub(crate) unsafe fn activate_here(aumid: &str) -> bool {
         .is_ok()
 }
 
+/// What the `--activate` helper runs. The bar does not read its exit code: without the fallback a failed start was a click
+/// that did nothing.
+pub(crate) unsafe fn activate_or_explorer(aumid: &str) -> bool {
+    let explorer = winrust_common::launch::system_program("explorer.exe");
+    activate_here(aumid) || Command::new(explorer).arg(format!(r"shell:AppsFolder\{aumid}")).spawn().is_ok()
+}
+
 /// A Store app's id is `family!app`.
 pub(crate) fn packaged(aumid: &str) -> bool {
     aumid.contains('!')

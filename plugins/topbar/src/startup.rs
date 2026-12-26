@@ -42,7 +42,7 @@ pub(super) fn run() {
         let argv: Vec<String> = winrust_common::launch::args().collect();
         if let Some(id) = activate_request(&argv) {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            std::process::exit(if activate_here(id) { 0 } else { 1 }); // the exit code tells whether the app started
+            std::process::exit(if activate_or_explorer(id) { 0 } else { 1 }); // the exit code tells whether the app started
         }
         if winrust_common::launch::args().any(|a| a == "--restore") {
             show_taskbar(saved_taskbar_state().unwrap_or(ABS_ALWAYSONTOP as usize));

@@ -10,7 +10,7 @@ mod launch;
 mod wheel;
 
 pub(crate) use focus::{force_fg, TogglePress, note_minimize, bring, bring_fast, restore_card, bring_group, click_group, key_input, tap_e8, masked_release};
-pub(crate) use launch::{close_window, shift_click, launch_instance, open, activate_request, activate_here};
+pub(crate) use launch::{close_window, shift_click, launch_instance, open, activate_request, activate_or_explorer};
 pub(crate) use wheel::wheel_window;
 #[cfg(test)]
 use launch::{instance_click, direct_app, packaged};
