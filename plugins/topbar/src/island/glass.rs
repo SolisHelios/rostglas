@@ -1,5 +1,6 @@
 //! The island's Liquid Glass (Oxid): the dock's own glass in the island's shape, with the same bend, rim and light at
-//! its edge. It is rendered for every size on the way, so the edge is always that of the shape on screen.
+//! its edge. At rest it is rendered for the very shape on screen. On the way to another size one sheet of the largest
+//! size is fitted to every frame: a render for each made the frames wait for the GPU.
 
 use super::*;
 use crate::liquid;
@@ -33,30 +34,49 @@ fn full(p: u32) -> u32 {
     ch(16) | ch(8) | ch(0)
 }
 
+/// Where pixel `v` of a side `len` long lies in the sheet's side `src`: the corners (`r`, in the sheet `rs`) stay at the
+/// ends, and between them the glass shows what is really behind it (`off`: the sheet starts that much earlier).
+fn fit(v: i32, len: i32, r: i32, src: i32, rs: i32, off: i32) -> i32 {
+    if v < r {
+        v * rs / r
+    } else if v >= len - r {
+        src - 1 - (len - 1 - v) * rs / r
+    } else {
+        (v + off).clamp(rs, src - rs - 1)
+    }
+}
+
 /// Fills the frame (`w` x `h`, corners `d` across) with the glass; `gap`: how far it hangs below the screen's edge.
 pub(super) unsafe fn paint(hwnd: HWND, px: &mut [u32], w: i32, h: i32, d: f32, gap: i32) {
-    let r = (d / 2.0).round() as i32;
-    let up = if notch() { r } else { 0 }; // a notch's upper corners lie above the screen's edge
-    let gh = h + up;
+    let moving = ST.with_borrow(|s| s.vw != 0.0 || s.vh != 0.0);
+    let (lw, lh) = (sc(largest().0.ceil() as i32), sc(largest().1.ceil() as i32));
+    let r = ((d / 2.0).round() as i32).clamp(1, (w.min(h) / 2).max(1));
+    // the glass that is rendered: the sheet, or the shape itself
+    let (gw, gh, gr) = if moving { (lw, lh, sc(if notch() { 20 } else { 26 })) } else { (w, h, r) };
+    let (up, gup) = if notch() { (r, gr) } else { (0, 0) }; // a notch's upper corners lie above the screen's edge
+    let gh = gh + gup;
     BUF.with_borrow_mut(|(buf, looked)| {
-        buf.resize((w * gh) as usize, 0);
+        buf.resize((gw * gh) as usize, 0);
         // what is behind it moves: looked at as often as the dock's glass does (0: only when the window in front changes)
         let every = winrust_common::style::glass_cfg().look as u64 * 1000;
-        if *looked == 0 || (every > 0 && now().saturating_sub(*looked) >= every) {
+        if !moving && (*looked == 0 || (every > 0 && now().saturating_sub(*looked) >= every)) {
             *looked = now();
             liquid::refresh(hwnd);
         }
-        let (lw, lh) = (sc(largest().0.ceil() as i32), sc(largest().1.ceil() as i32));
         let room = screens::origin(crate::barmon::rect(), lw, gap);
-        let at = screens::origin(crate::barmon::rect(), w, gap - up);
+        let at = screens::origin(crate::barmon::rect(), gw, gap - gup);
         liquid::home(Some((at.x, at.y)));
         liquid::room(Some([room.x, room.y, room.x + lw, room.y + lh]));
-        liquid::base(hwnd, buf.as_mut_ptr(), w, gh, r, liquid::Mat::Bar, true);
+        liquid::base(hwnd, buf.as_mut_ptr(), gw, gh, gr, liquid::Mat::Bar, true);
         liquid::room(None);
         liquid::home(None);
-        liquid::finish(hwnd, buf.as_mut_ptr(), w, gh); // on screen from now on: its next copy leaves the island out
-        for (o, &p) in px.iter_mut().zip(&buf[(up * w) as usize..]) {
-            *o = full(p);
+        liquid::finish(hwnd, buf.as_mut_ptr(), gw, gh); // on screen from now on: its next copy leaves the island out
+        let xs: Vec<usize> = (0..w).map(|x| fit(x, w, r, gw, gr, (gw - w) / 2) as usize).collect();
+        for (y, row) in px.chunks_exact_mut(w as usize).enumerate() {
+            let from = (fit(y as i32 + up, h + up, r, gh, gr, gup - up) * gw) as usize;
+            for (o, &x) in row.iter_mut().zip(&xs) {
+                *o = full(buf[from + x]);
+            }
         }
     });
 }
@@ -75,6 +95,17 @@ mod tests {
             let a = alert_dims(percent as f32 / 100.0, true);
             assert!(a.0 <= w && a.1 <= h, "{percent}%");
         }
+    }
+
+    #[test]
+    fn the_sheet_fits_every_size() {
+        for len in [2, 30, 65, 132, 400] {
+            let r = (len / 2).min(32);
+            let at: Vec<i32> = (0..len).map(|v| fit(v, len, r, 400, 32, (400 - len) / 2)).collect();
+            assert!(at.windows(2).all(|p| p[0] <= p[1]), "{len}: in order");
+            assert_eq!((at[0], at[len as usize - 1]), (0, 399), "{len}: edge on edge");
+        }
+        assert!((0..400).all(|v| fit(v, 400, 32, 400, 32, 0) == v), "its own size: as it is");
     }
 
     #[test]

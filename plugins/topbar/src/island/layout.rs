@@ -128,9 +128,9 @@ pub(super) fn stays_away(screen: Screen, key: bool) -> bool {
 }
 
 /// Does the open island stay open? `over`: the pointer is on it; `quiet`: ms since the pointer last moved there, or
-/// since it left; `pinned`: a click asked to keep it. Nothing keeps it open for good.
+/// since it left; `pinned`: a click asked to keep it.
 pub(super) fn stays_open(over: bool, quiet: u64, pinned: bool) -> bool {
-    quiet < if pinned { PIN_MS } else if over { IDLE_MS } else { GRACE_MS }
+    over || quiet < if pinned { PIN_MS } else { GRACE_MS }
 }
 
 /// Which size the island wants now. Pure, so the rules have tests. `open`: the pointer opened it or a click keeps it

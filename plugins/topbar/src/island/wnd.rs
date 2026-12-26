@@ -119,11 +119,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     s.pinned = false;
                 }
                 let hover = if s.hover {
-                    let stays = !s.block && stays_open(over.is_some(), quiet, s.pinned && over.is_some());
-                    if !stays && over.is_some() {
-                        s.block = true; // closed under a pointer that lies there: not again until it has left
-                    }
-                    stays
+                    !s.block && stays_open(over.is_some(), quiet, false)
                 } else {
                     over.is_some() && !s.block && !pressed && t.saturating_sub(s.enter) >= dwell_ms()
                 };

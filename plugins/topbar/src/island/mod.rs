@@ -56,8 +56,7 @@ fn speed() -> f32 {
 fn stats() -> bool {
     crate::opt(Opt::IslandStats) != 0
 }
-const GRACE_MS: u64 = 220; // and may leave an open island this long without closing it
-const IDLE_MS: u64 = 5000; // a pointer that lies still on the open island this long closes it: a player hides the pointer where it was left
+const GRACE_MS: u64 = 150; // and may leave an open island this long without closing it: with the way back, half a second in all
 const PIN_MS: u64 = 10_000; // a click keeps it open this long after the pointer last moved on it, or left
 const WM_MEDIA: u32 = WM_APP + 41; // a media event came in: show it now
 const WM_KEYS: u32 = WM_APP + 42; // from the keyboard hook: wp 0 = a volume key, otherwise the lock virtual key
@@ -283,14 +282,11 @@ mod tests {
     }
 
     #[test]
-    fn nothing_keeps_it_open_for_good() {
-        assert!(stays_open(true, 1000, false)); // the pointer is at work on it
-        assert!(!stays_open(true, IDLE_MS, false)); // the pointer was left lying on it
+    fn it_is_open_while_the_pointer_is_on_it() {
+        assert!(stays_open(true, 60_000, false) && stays_open(true, 60_000, true));
         assert!(stays_open(false, 100, false) && !stays_open(false, GRACE_MS, false)); // the pointer left
-        for over in [false, true] {
-            assert!(stays_open(over, IDLE_MS, true)); // a click keeps it longer
-            assert!(!stays_open(over, PIN_MS, true)); // but not for good
-        }
+        assert!(stays_open(false, 5000, true)); // a click keeps it longer
+        assert!(!stays_open(false, PIN_MS, true)); // but not for good
     }
 
     #[test]
