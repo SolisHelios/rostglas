@@ -152,7 +152,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             (s.w, s.h, s.vw, s.vh) = (tw, th, 0.0, 0.0);
         }
         // the equalizer moves in the clock pill while music plays; an open island is drawn while the pointer is on it anyway
-        let animating = !settled || (animate && wide && size == Size::Compact && s.alpha > 0.0);
+        let animating = !settled || glass::fading() || (animate && wide && size == Size::Compact && s.alpha > 0.0);
         // at rest the clock and the countdown are drawn once a second; the line never changes (drawn again now and
         // then all the same: the colours or the screen's scale may have)
         let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else { 1000 };

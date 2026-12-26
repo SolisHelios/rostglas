@@ -178,6 +178,27 @@ pub(crate) fn ready() -> bool {
     READY.load(Relaxed) && STATE.load(Relaxed) == 2 && unsafe { crate::now_ms() } >= PAUSED.load(Relaxed)
 }
 
+/// The bar's glass: rust-glass's REGULAR, moving towards its CLEAR glass as the clarity setting (0..1) rises. The
+/// island lights the edge of its moving glass with the same numbers (island/glass.rs).
+pub(crate) fn bar_material(clarity: f32) -> Material {
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    let (r, c, t) = (Material::REGULAR, Material::CLEAR, clarity.clamp(0.0, 1.0) * 0.85);
+    Material {
+        refraction: mix(r.refraction, c.refraction, t),
+        depth: mix(r.depth, c.depth, t),
+        outer_refraction: mix(r.outer_refraction, c.outer_refraction, t),
+        dispersion: mix(r.dispersion, c.dispersion, t),
+        blur: mix(r.blur * 1.25, c.blur, t),
+        light_range: (mix(r.light_range.0, c.light_range.0, t), 1.0),
+        dark_range: (mix(r.dark_range.0, c.dark_range.0, t), mix(r.dark_range.1, c.dark_range.1, t * 0.6)),
+        saturation: mix(r.saturation, c.saturation, t),
+        rim: mix(r.rim, c.rim, t),
+        inner_glow: mix(r.inner_glow, c.inner_glow, t),
+        inner_shadow: mix(r.inner_shadow, c.inner_shadow, t),
+        ..r
+    }
+}
+
 struct Scene {
     img: Option<ImageId>,
     next: Option<(u32, u32, Vec<u8>)>,
@@ -211,30 +232,14 @@ impl App for Scene {
         if w <= 0.0 || h <= 0.0 {
             return;
         }
-        // rust-glass's own materials, as its author tuned them: the bar is its REGULAR glass, moving towards its
-        // CLEAR glass as the clarity setting rises; panels are its THICK glass. Only what would be drawn outside
-        // the shape is switched off (the window is exactly the shape: a shadow or a spill would be cut off square).
-        let k = self.clarity.clamp(0.0, 1.0);
-        let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        // rust-glass's own materials, as its author tuned them: the bar's (bar_material), panels are its THICK glass.
+        // Only what would be drawn outside the shape is switched off (the window is exactly the shape: a shadow or a
+        // spill would be cut off square).
         let mut m = if self.mat == Mat::Bar {
-            let (r, c, t) = (Material::REGULAR, Material::CLEAR, k * 0.85);
-            Material {
-                refraction: mix(r.refraction, c.refraction, t),
-                depth: mix(r.depth, c.depth, t),
-                outer_refraction: mix(r.outer_refraction, c.outer_refraction, t),
-                dispersion: mix(r.dispersion, c.dispersion, t),
-                blur: mix(r.blur * 1.25, c.blur, t),
-                light_range: (mix(r.light_range.0, c.light_range.0, t), 1.0),
-                dark_range: (mix(r.dark_range.0, c.dark_range.0, t), mix(r.dark_range.1, c.dark_range.1, t * 0.6)),
-                saturation: mix(r.saturation, c.saturation, t),
-                rim: mix(r.rim, c.rim, t),
-                inner_glow: mix(r.inner_glow, c.inner_glow, t),
-                inner_shadow: mix(r.inner_shadow, c.inner_shadow, t),
-                ..r
-            }
+            bar_material(self.clarity)
         } else {
             let mut m = Material::THICK;
-            m.blur *= 1.35 - 0.7 * k;
+            m.blur *= 1.35 - 0.7 * self.clarity.clamp(0.0, 1.0);
             m
         };
         m.shadow = 0.0;

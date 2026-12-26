@@ -1,10 +1,16 @@
 //! The island's Liquid Glass (Oxid): the dock's own glass in the island's shape, with the same bend, rim and light at
 //! its edge. At rest it is rendered for the very shape on screen. On the way to another size every frame is cut from one
 //! sheet larger than any island, at the very place on the screen: a render for each made the frames wait for the GPU.
-//! Nothing here waits for the GPU: until a render is there, the last glass that came through stands in.
+//! Nothing here waits for the GPU: until a render is there, the last glass that came through stands in. A cut frame
+//! gets the glass's light at its edge from `rim`, and goes over to the render of its own shape in a moment.
 
 use super::*;
 use crate::liquid;
+use rust_glass::Material;
+use std::time::Instant;
+
+/// How long a cut frame takes to become the glass of its own shape.
+const FADE_MS: u32 = 150;
 
 /// Glass that came through: where it lies on the screen, its size and corner radius (`w` 0: none yet).
 #[derive(Default)]
@@ -25,6 +31,8 @@ struct Glass {
     looked: u64,    // when it last looked behind itself
     painted: u64,   // when it was last painted, and whether on the way
     moving: bool,
+    cut: bool,             // the last frame was cut from the sheet
+    fade: Option<Instant>, // since when the frames go over from that to `own`
 }
 
 thread_local! {
@@ -82,27 +90,98 @@ fn sample(out: &mut [u32], w: i32, at: (i32, i32), pic: &Pic, inset: i32) {
     }
 }
 
-/// A thin light line along the island's rounded shape, so cut-out glass still reads as glass (a notch: none on top).
-fn rim(px: &mut [u32], w: i32, h: i32, r: i32, wide: f32, notched: bool) {
-    let r = r as f32;
+/// The light of the glass at its edge (shade() of rust-glass's glass.wgsl), put on a frame cut from the sheet, so it
+/// stays on while the island moves. `ppp`: screen pixels per point, as the bar's glass is rendered; `dark`: 1 dark
+/// glass, 0 light. The light comes straight from above: rust-glass turns it only on a tilted device or while scrolling
+/// (Context::end_frame gives [sin a, -cos a], a = 0 here), so an edge faces it by how far its normal points up: the
+/// bottom, turned away, gets the glow, the halo and the full rim. A notch's shape goes `r` above the screen's edge.
+fn rim(px: &mut [u32], w: i32, h: i32, r: i32, notched: bool, ppp: f32, dark: f32, m: &Material) {
+    let up = if notched { r } else { 0 };
+    let (hw, hh, cy, r) = (w as f32 / 2.0, (h + up) as f32 / 2.0, (h - up) as f32 / 2.0, r as f32);
+    let half = hw.min(hh);
+    let body = (half * 0.95).min(34.0 * ppp).max(1.0); // no light deeper inside than this
+    let rw = (m.rim_width * ppp.max(1.0)).max(0.9);
+    let band_w = ((m.depth * ppp).min(half * 0.98) * 0.55).min(half * 0.5).max(2.0 * ppp);
+    let (strength, glow) = ((m.rim * (1.0 - 0.28 * dark)).min(1.0), m.inner_glow * (1.0 - 0.4 * dark));
+    let smooth = |a: f32, b: f32, x: f32| ease(((x - a) / (b - a)).clamp(0.0, 1.0));
+    let gauss = |x: f32| (-x * x).exp();
+    // by depth, in quarter pixels: inner light, dark line, band, the rim's profile, halo
+    let at_depth: Vec<[f32; 5]> = (0..=(body * 4.0) as usize)
+        .map(|i| {
+            let sd = i as f32 / 4.0;
+            let e = 1.0 - smooth(0.0, body, sd);
+            let edge = gauss((sd - 0.18 * ppp).max(0.0) / (0.40 * ppp).max(0.7));
+            let band = 1.0 - smooth(0.0, band_w, sd);
+            let profile = 0.55 * gauss((sd - rw * 0.55) / (rw * 0.68)) + 0.45 * (-sd / (rw * 3.2)).exp() * (1.0 - 0.5 * dark);
+            let halo = (-sd / (2.0 * ppp).max(0.8)).exp() * (glow * 2.4).min(0.6);
+            [e * e, m.dark_edge * edge, band * band * 0.05 * (1.0 - dark), profile, halo]
+        })
+        .collect();
+    // by how much the edge faces the light, -1..1: near, far, the rim's key and direction, what the far side does to
+    // the halo and to the dark line
+    let at_facing: Vec<[f32; 6]> = (0..=128)
+        .map(|i| {
+            let facing = i as f32 / 64.0 - 1.0;
+            let (near, far) = (facing.max(0.0), (-facing).max(0.0));
+            let dir = (1.0 - 0.9 * m.dark_edge) * near.powf(1.6) + far.powf(1.2);
+            [near, far, m.rim_base + (1.0 - m.rim_base) * dir.min(1.0), dir, smooth(0.0, 0.5, far), 1.0 - 0.92 * smooth(0.1, 0.8, far)]
+        })
+        .collect();
     for (y, row) in px.chunks_exact_mut(w as usize).enumerate() {
-        let y = y as f32 + 0.5;
-        let end = if notched { h as f32 - y } else { y.min(h as f32 - y) };
-        for (x, p) in row.iter_mut().enumerate() {
-            let x = x as f32 + 0.5;
-            let side = x.min(w as f32 - x);
-            // how far inside the edge: in a corner from its circle, else from the nearer straight side
-            let inside = if side < r && end < r { r - (r - side).hypot(r - end) } else { side.min(end) };
-            if inside < wide {
-                let v = *p;
-                let ch = |s: u32| {
-                    let c = v >> s & 255;
-                    (c + (255 - c) * 3 / 10) << s
-                };
-                *p = ch(16) | ch(8) | ch(0);
+        let qy = y as f32 + 0.5 - cy;
+        // a row away from the top and the bottom has light at its two ends only
+        let len = row.len();
+        let ends = if hh - qy.abs() >= body { (body.ceil() as usize).min(len) } else { len };
+        for x in (0..ends).chain(ends.max(len - ends)..len) {
+            let qx = x as f32 + 0.5 - hw;
+            let (ex, ey) = (qx.abs() - hw, qy.abs() - hh);
+            let (cx, cz) = (ex + r, ey + r);
+            // signed distance to the rounded shape, and how much of its normal is vertical
+            let (d, ny) = if cx > 0.0 && cz > 0.0 {
+                let l = cx.hypot(cz);
+                (l - r, cz / l)
+            } else if ex > ey {
+                (ex, 0.0)
+            } else {
+                (ey, 1.0)
+            };
+            let sd = (-d).max(0.0);
+            if sd >= body {
+                continue;
             }
+            let facing = -ny * qy.signum();
+            let [inner, line, band, profile, halo] = at_depth[(sd * 4.0) as usize];
+            let [near, far, key, dir, halo_side, line_side] = at_facing[((facing + 1.0) * 64.0).round() as usize];
+            let (shade, lit, keep) = (1.0 - m.inner_shadow * inner * near, glow * inner * far, 1.0 - 0.5 * line * line_side);
+            let p = &mut row[x];
+            let mut c = [16, 8, 0].map(|s| (*p >> s & 255) as f32 / 255.0);
+            for v in &mut c {
+                *v *= shade;
+                *v += (1.0 - *v) * lit;
+                *v *= keep; // the dark line, its colour taken as half the pixel's own
+                *v += (dark - *v) * band;
+            }
+            let luma = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+            let a = (strength * (key * profile + dir * halo * halo_side)).clamp(0.0, 1.0);
+            for v in &mut c {
+                let own = ((luma + (*v - luma) * 1.4).max(0.0) * 1.5 + 0.15).min(1.0);
+                *v += (0.75 + 0.25 * own - *v) * a;
+            }
+            let [cr, cg, cb] = c.map(|v| (v * 255.0 + 0.5) as u32);
+            *p = cr << 16 | cg << 8 | cb;
         }
     }
+}
+
+/// The frame `ms` after the glass of this very shape came: from the cut one in `px` over to `own`.
+fn blend(px: &mut [u32], own: &[u32], ms: u32) {
+    let from = px.to_vec();
+    crate::fade::mix(&from, own, px, crate::fade::part(ms, FADE_MS));
+}
+
+/// The frames are on their way to the island's own glass: keep drawing (a little past the end, for the last step).
+pub(super) fn fading() -> bool {
+    GLASS.with_borrow(|g| g.fade.is_some_and(|t0| t0.elapsed().as_millis() < u128::from(FADE_MS) + 100))
 }
 
 /// Fills the frame (`w` x `h`, corners `d` across) with the glass; `gap`: how far it hangs below the screen's edge.
@@ -116,7 +195,9 @@ pub(super) unsafe fn paint(hwnd: HWND, px: &mut [u32], w: i32, h: i32, d: f32, g
     let (lw, lh) = (sc(largest().0.ceil() as i32), sc(largest().1.ceil() as i32));
     let r = ((d / 2.0).round() as i32).clamp(1, (w.min(h) / 2).max(1));
     let gr = sc(if notch() { 20 } else { 26 });
-    let (up, gup) = if notch() { (r, gr) } else { (0, 0) }; // a notch's upper corners lie above the screen's edge
+    // a notch's upper corners lie above the screen's edge; the sheet starts above the island, so that the light along
+    // its own top never shows in a cut frame (rim puts the island's there)
+    let (up, gup) = (if notch() { r } else { 0 }, gr);
     let area = crate::barmon::rect();
     let at = screens::origin(area, w, gap);
     let (sw, sh) = sheet_size(lw, lh, gr, gup);
@@ -127,7 +208,13 @@ pub(super) unsafe fn paint(hwnd: HWND, px: &mut [u32], w: i32, h: i32, d: f32, g
         // the sheet of the last way shows what was behind it then (a way into the line ends without a frame at rest)
         let t = now();
         if moving && (!g.moving || t.saturating_sub(g.painted) > 100) {
-            g.sheet.w = 0;
+            (g.sheet.w, g.cut) = (0, false); // nothing to go over from until a frame is cut from the new one
+        }
+        // no way over from a frame long gone, nor while it moves again
+        let long_gone = t.saturating_sub(g.painted) > 1000;
+        g.cut &= !long_gone;
+        if moving || long_gone {
+            g.fade = None;
         }
         (g.painted, g.moving) = (t, moving);
         // what is behind it moves: looked at as often as the dock's glass does (0: only when the window in front changes)
@@ -149,11 +236,32 @@ pub(super) unsafe fn paint(hwnd: HWND, px: &mut [u32], w: i32, h: i32, d: f32, g
             std::mem::swap(&mut pic.px, &mut g.work);
             (pic.x, pic.y, pic.w, pic.h, pic.r) = (x, y, bw, bh, br);
         }
+        // the light of a cut frame, as the worker would render it
+        let (ppp, dark) = (SCALE.get().max(0.5), if winrust_common::style::mac_light() { 0.0 } else { 1.0 });
+        let mat = liquid::bar_material(cfg.clarity as f32 / 100.0);
+        let light = |px: &mut [u32]| rim(px, w, h, r, notch(), ppp, dark, &mat);
         if !moving && (g.own.x, g.own.y, g.own.w, g.own.h) == (x, y, bw, bh) {
-            sample(px, w, (at.x, at.y), &g.own, 0); // the very shape: as it is
+            // the very shape: as it is, after a short way over from the cut frame on screen
+            if std::mem::take(&mut g.cut) && winrust_common::motion::enabled() {
+                g.fade = Some(Instant::now());
+            }
+            match g.fade.map(|t0| t0.elapsed().as_millis() as u32).filter(|&ms| ms < FADE_MS) {
+                Some(ms) => {
+                    sample(px, w, (at.x, at.y), &g.sheet, 0);
+                    light(px);
+                    g.work.resize(px.len(), 0);
+                    sample(&mut g.work, w, (at.x, at.y), &g.own, 0);
+                    blend(px, &g.work, ms);
+                }
+                None => {
+                    g.fade = None;
+                    sample(px, w, (at.x, at.y), &g.own, 0);
+                }
+            }
         } else if let Some((pic, inset)) = [(&g.sheet, 0), (&g.own, sc(4))].into_iter().find(|p| p.0.w > 0) {
             sample(px, w, (at.x, at.y), pic, inset);
-            rim(px, w, h, r, sc(1).max(1) as f32, notch());
+            light(px);
+            g.cut = g.sheet.w > 0;
         }
     });
 }
@@ -251,11 +359,30 @@ mod tests {
 
     #[test]
     fn the_rim_runs_along_the_edge_only() {
-        let (mut round, mut notched) = ([0u32; 100], [0u32; 100]);
-        rim(&mut round, 10, 10, 3, 1.0, false);
-        rim(&mut notched, 10, 10, 3, 1.0, true);
-        assert_eq!((round[5], round[50], round[55], round[95]), (0x4C_4C4C, 0x4C_4C4C, 0, 0x4C_4C4C));
-        assert_eq!((notched[5], notched[50], notched[95]), (0, 0x4C_4C4C, 0x4C_4C4C));
+        // one grey channel at the top, the left side, the middle and the bottom of a large island
+        let lit = |notched| {
+            let (w, h) = (200, 100);
+            let mut px = vec![0x40_4040u32; w * h];
+            rim(&mut px, w as i32, h as i32, 20, notched, 1.0, 1.0, &liquid::bar_material(0.35));
+            let at = |x: usize, y: usize| px[y * w + x] & 255;
+            (at(w / 2, 0), at(0, h / 2), at(w / 2, h / 2), at(w / 2, h - 1))
+        };
+        let (top, side, middle, bottom) = lit(false);
+        assert!(bottom > top && top > middle && side > middle, "{top} {side} {middle} {bottom}");
+        assert_eq!(middle, 0x40);
+        let (top, _, middle, bottom) = lit(true);
+        assert!(top <= 0x40 && middle == 0x40 && bottom > 0x40, "a notch has no rim on top: {top} {middle} {bottom}");
+    }
+
+    #[test]
+    fn the_glass_of_its_own_shape_fades_in() {
+        let at = |ms| {
+            let mut px = [0x10_1010];
+            blend(&mut px, &[0xC8_C8C8], ms);
+            px[0]
+        };
+        assert_eq!((at(0), at(FADE_MS)), (0x10_1010, 0xC8_C8C8));
+        assert!(at(FADE_MS / 2) > 0x10_1010 && at(FADE_MS / 2) < 0xC8_C8C8);
     }
 
     #[test]

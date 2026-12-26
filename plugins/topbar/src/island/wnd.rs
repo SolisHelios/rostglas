@@ -139,7 +139,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             // full frame rate only while the shape moves; the equalizer alone gets 20 fps; at rest ten looks a second
             let (hover, alpha, burst) = ST.with_borrow(|s| (s.hover, s.alpha, t < s.burst));
             let shape_moves = ST.with_borrow(|s| s.vw.abs() > 1.0 || s.vh.abs() > 1.0 || (s.alpha > 0.0 && s.alpha < 1.0 && s.alpha != NUB_ALPHA));
-            let ms = if shape_moves || changed {
+            let ms = if shape_moves || changed || glass::fading() {
                 FRAME_MS
             } else if waiting || burst {
                 FRAME_MS * 2 // the pointer rests on the edge, or the volume is about to change
