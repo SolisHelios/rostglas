@@ -1,0 +1,46 @@
+# The short way while only the bar changes: topbar.exe alone, its clippy and tests beside it. The full build (build.yml)
+# checks everything else and is started by hand before an install.
+# The trial takes the new bar without a new launcher: <dir>\target\release\plugin-launcher.exe of the last full build,
+# and topbar.exe in <dir>\payload (disk_payload in src/install/mod.rs).
+name: topbar
+on:
+  push:
+    branches: [main]
+    paths: ['plugins/topbar/**', 'vendor/rust-glass/**']
+  workflow_dispatch:
+
+concurrency:
+  group: topbar-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  topbar:
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - { name: exe, run: cargo build --release --locked -p topbar }
+          - { name: check, run: 'python -X utf8 scripts/check-adr-lines.py; if ($LASTEXITCODE) { exit 1 }; powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -p topbar' }
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - name: Disable Windows Defender real-time scanning
+        run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
+          cache-all-crates: true
+      - name: ${{ matrix.name }}
+        run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v4
+        if: matrix.name == 'exe'
+        with:
+          name: topbar
+          path: target/release/topbar.exe
+          if-no-files-found: error

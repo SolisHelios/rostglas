@@ -3,7 +3,7 @@ name: build
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md']
+    paths-ignore: ['**.md', 'plugins/topbar/**', 'vendor/rust-glass/**'] # the bar alone: topbar.yml
   pull_request:
     paths-ignore: ['**.md']
   workflow_dispatch:
