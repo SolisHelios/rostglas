@@ -2,92 +2,92 @@
 use super::*;
 use crate::agent::sessions::Mood;
 
-/// 16 x 12 cells: o body, k eye, g check, q question mark, h hammer head, s its stick (or a spark).
+/// 20 x 12 cells: o body, k eye, g check, q question mark, l laptop, s a spark off its keys.
 type Art = [&'static str; 12];
 
 const SITS: Art = [
-    "................",
-    "...o....o.......",
-    "....o..o........",
-    "...oooooo.......",
-    "..oooooooo......",
-    "..okooooko......",
-    "..okooooko......",
-    "..oooooooo......",
-    "..oooooooo......",
-    "...oooooo.......",
-    "...oo..oo.......",
-    "................",
+    "....................",
+    "....................",
+    "...oooooooooo.......",
+    "...oooooooooo.......",
+    "...ookooookoo.......",
+    ".ooookooookoooo.....",
+    ".oooooooooooooo.....",
+    "...oooooooooo.......",
+    "...oooooooooo.......",
+    "....o.o..o.o........",
+    "....o.o..o.o........",
+    "....................",
 ];
-const RAISES: Art = [
-    "..........hhhhh.",
-    "...o....o.hhhhh.",
-    "....o..o....s...",
-    "...oooooo...s...",
-    "..oooooooo..s...",
-    "..okooooko..s...",
-    "..okooooko..o...",
-    "..ooooooooooo...",
-    "..oooooooo......",
-    "...oooooo.......",
-    "...oo..oo.......",
-    "................",
+const TYPES_UP: Art = [
+    "....................",
+    "....................",
+    "oooooooooo.........l",
+    "oooooooooo........ll",
+    "ooookoooko..oo....l.",
+    "ooookoooko.ooo...ll.",
+    "oooooooooooo.....l..",
+    "oooooooooo......ll..",
+    "oooooooooo......l...",
+    ".o.o..o.o..lllllll..",
+    ".o.o..o.o..lllllll..",
+    "....................",
 ];
-const SWINGS: Art = [
-    "................",
-    "...o....o.......",
-    "....o..o.....hh.",
-    "...oooooo...hhhh",
-    "..oooooooo....hh",
-    "..okooooko...s..",
-    "..okooooko..s...",
-    "..ooooooooooo...",
-    "..oooooooo......",
-    "...oooooo.......",
-    "...oo..oo.......",
-    "................",
+const TYPES_DOWN: Art = [
+    "....................",
+    "....................",
+    "oooooooooo.........l",
+    "oooooooooo........ll",
+    "ooookoooko........l.",
+    "ooookoooko.......ll.",
+    "oooooooooo.......l..",
+    "oooooooooooo....ll..",
+    "oooooooooo.ooo..l...",
+    ".o.o..o.o..lllllll..",
+    ".o.o..o.o..lllllll..",
+    "....................",
 ];
-const STRIKES: Art = [
-    "................",
-    "...o....o.......",
-    "....o..o........",
-    "...oooooo.......",
-    "..oooooooo......",
-    "..okooooko......",
-    "..okooooko...hh.",
-    "..oooooooooosshh",
-    "..oooooooo...hh.",
-    "...oooooo....hh.",
-    "...oo..oo...s..s",
-    "................",
+const TYPES_HARD: Art = [
+    "....................",
+    "....................",
+    "oooooooooo.........l",
+    "oooooooooo........ll",
+    "ooookoooko...s....l.",
+    "ooookoooko.s...s.ll.",
+    "oooooooooo.......l..",
+    "oooooooooooooo..ll..",
+    "oooooooooo...oo.l...",
+    ".o.o..o.o..lllllll..",
+    ".o.o..o.o..lllllll..",
+    "....................",
 ];
 const DONE: Art = [
-    "................",
-    "...o....o......g",
-    "....o..o......gg",
-    "...oooooo..g.gg.",
-    "..oooooooo.ggg..",
-    "..okooooko..g...",
-    "..okooooko..o...",
-    "..ooooooooooo...",
-    "..oooooooo......",
-    "...oooooo.......",
-    "...oo..oo.......",
-    "................",
+    "...................g",
+    "..................gg",
+    "...oooooooooo.g..gg.",
+    "...oooooooooo.ggg...",
+    "...ookooookoo..g....",
+    ".ooookooookoo.oo....",
+    ".oooooooooooooo.....",
+    "...oooooooooo.......",
+    "...oooooooooo.......",
+    "....o.o..o.o........",
+    "....o.o..o.o........",
+    "....................",
 ];
 const ASKS: Art = [
-    "...........qqq..",
-    "...o....o.q...q.",
-    "....o..o......q.",
-    "...oooooo....q..",
-    "..oooooooo..q...",
-    "..okooooko......",
-    "..okooooko..q...",
-    "..oooooooo..o...",
-    "..ooooooooooo...",
-    "...oooooo.......",
-    "...oo..oo.......",
-    "................",
+    "...............qqq..",
+    "..............q...q.",
+    "...oooooooooo.....q.",
+    "...oooooooooo....q..",
+    "...ookooookoo...q...",
+    ".ooookooookoo.......",
+    ".oooooooooooo...q...",
+    "...ooooooooooooo....",
+    "...oooooooooo.......",
+    "....o.o..o.o........",
+    "....o.o..o.o........",
+    "....................",
 ];
 
 pub(super) fn art(mood: Mood, frame: usize) -> &'static Art {
@@ -95,15 +95,15 @@ pub(super) fn art(mood: Mood, frame: usize) -> &'static Art {
         Mood::Idle => &SITS,
         Mood::Done => &DONE,
         Mood::Asking => &ASKS,
-        Mood::Working => [&RAISES, &SWINGS, &STRIKES][frame % 3],
+        Mood::Working => [&TYPES_UP, &TYPES_DOWN, &TYPES_UP, &TYPES_HARD][frame % 4],
     }
 }
 
-/// Only work moves: three pictures, a new one every 300 ms.
+/// Only work moves: four steps of hammering on the laptop, a new one every 200 ms.
 fn pose(t: u64) -> (Mood, usize) {
     let mood = crate::agent::mood(t);
     let moves = mood == Mood::Working && winrust_common::motion::enabled();
-    (mood, if moves { (t / 300 % 3) as usize } else { 0 })
+    (mood, if moves { (t / 200 % 4) as usize } else { 0 })
 }
 
 /// From the island's step: another picture is drawn at once.
@@ -121,7 +121,7 @@ fn cell() -> i32 {
 }
 
 pub(super) fn width() -> i32 {
-    16 * cell()
+    20 * cell()
 }
 
 /// What the critter adds to the stats line, its gaps included.
@@ -140,8 +140,8 @@ pub(super) unsafe fn paint(dc: HDC, x: i32, mid: i32, ink: u32) {
                 b'k' => rgb(40, 24, 18),
                 b'g' => rgb(48, 209, 88),
                 b'q' => ink,
-                b'h' => rgb(174, 174, 178),
-                b's' => rgb(160, 112, 72),
+                b'l' => rgb(174, 174, 178),
+                b's' => rgb(255, 214, 10),
                 _ => continue,
             };
             let (left, top) = (x + col as i32 * d, mid - 6 * d + row as i32 * d);
