@@ -115,9 +115,9 @@ pub(super) fn tick(t: u64) {
     }
 }
 
-/// One cell, device px: whole ones keep the pixels square.
+/// One cell, device px: whole ones keep the pixels square, 12 of them fill about four fifths of the pill.
 fn cell() -> i32 {
-    sc(1).max(1)
+    (sc(COMPACT.1 as i32) * 4 / 5 / 12).max(1)
 }
 
 pub(super) fn width() -> i32 {
