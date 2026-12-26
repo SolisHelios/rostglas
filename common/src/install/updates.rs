@@ -3,8 +3,8 @@ use super::write_update_state;
 use crate::t;
 use std::path::PathBuf;
 
-/// Official signed releases base URL.
-pub const RELEASE_BASE: &str = "https://github.com/HuhDept/WinRust/releases";
+/// Rostglas releases, never the WinRust ones: an upstream update would overwrite this fork.
+pub const RELEASE_BASE: &str = "https://github.com/SolisHelios/rostglas/releases";
 
 /// Releases carry x64 exes only. A build for another CPU must not take them: the updater would replace its native programs
 /// with emulated ones. Such a build is updated by building a newer one and running it.
