@@ -4,7 +4,27 @@ use super::*;
 
 thread_local! {
     static BOUNCE: RefCell<HashMap<isize, (u64, bool)>> = RefCell::new(HashMap::new()); // button key -> (since, attention)
-    static UNDER: Cell<(bool, [i32; 4])> = const { Cell::new((false, [0; 4])) }; // a window lies under the dock, and where
+    static UNDER: Cell<Under> = const { Cell::new((0, false, [0; 4])) };
+    static SETTLE: Cell<bool> = const { Cell::new(false) }; // the last tick saw a change: look once more
+}
+
+/// The window in front, whether it lies under the dock, and where.
+type Under = (isize, bool, [i32; 4]);
+
+/// Whether the glass looks again, and whether the next tick does too: a window that was just switched to, minimized or
+/// closed is still fading, and a single copy kept the old one in the glass for good.
+fn look_due(was: Under, now: Under, settle: bool) -> (bool, bool) {
+    let moved = was.0 != now.0 || was.1 != now.1 || (now.1 && was.2 != now.2);
+    (moved || settle, moved)
+}
+
+#[test]
+fn the_glass_looks_twice_after_a_change_and_then_rests() {
+    let (browser, terminal) = ((1, true, [0, 0, 9, 9]), (2, false, [0, 0, 9, 8]));
+    assert_eq!(look_due(browser, terminal, false), (true, true));
+    assert_eq!(look_due(terminal, terminal, true), (true, false));
+    assert_eq!(look_due(terminal, terminal, false), (false, false));
+    assert_eq!(look_due(terminal, (3, false, [0; 4]), false), (true, true)); // another window in front, neither under it
 }
 
 /// The apps on the dock, written down for Oxid's settings app when they change (it lists them for the exceptions).
@@ -86,8 +106,10 @@ pub(crate) unsafe fn tick(hwnd: HWND) {
     if IsWindowVisible(hwnd) == 0 {
         return; // away, not moved off the window: bar_step has the glass look again when the dock comes back
     }
-    let (was, was_at) = UNDER.replace((over, at));
-    if over != was || (over && at != was_at) {
+    let now = (fg as isize, over, at);
+    let (look, settle) = look_due(UNDER.replace(now), now, SETTLE.get());
+    SETTLE.set(settle);
+    if look {
         liquid::refresh(hwnd);
         InvalidateRect(hwnd, null(), 0);
     }
