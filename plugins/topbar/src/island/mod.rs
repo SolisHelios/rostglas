@@ -22,6 +22,7 @@ mod feed;
 mod gfx;
 mod glass;
 mod layout;
+mod mixer;
 mod screens;
 mod tick;
 mod wnd;
@@ -62,6 +63,7 @@ const WM_MEDIA: u32 = WM_APP + 41; // a media event came in: show it now
 const WM_KEYS: u32 = WM_APP + 42; // from the keyboard hook: wp 0 = a volume key, otherwise the lock virtual key
 const WM_LOCK_STATE: u32 = WM_APP + 43; // wp is the key, lp is the new toggle state
 const WM_AGENT: u32 = WM_APP + 44; // Claude Code said something (agent::pipe)
+const WM_MIXER: u32 = WM_APP + 45; // the sound sessions have been read
 
 // sizes in logical px (width, height)
 const NUB: (f32, f32) = (36.0, 4.0); // at rest
@@ -109,6 +111,7 @@ enum Btn {
     Shot,
     Timer,
     Date, // the date under the clock: opens the month
+    App(usize), // an app's volume row under the open island
     Deny,
     Term,
     Allow,
@@ -338,6 +341,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn volume_rows_hang_under_the_content_and_read_the_pointer() {
+        let w = sc(EXPANDED.0 as i32);
+        let bh = sc((EXPANDED.1 + if notch() { NOTCH_EXTRA } else { 0.0 }) as i32);
+        let full = bh + 2 * sc(mixer::ROW_H as i32);
+        let rows = mixer::slots(w, bh, full, 2);
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0].0.bottom <= rows[1].0.top && rows[1].0.bottom <= full);
+        // a row appears only once it fits whole
+        assert_eq!(mixer::slots(w, bh, rows[1].0.bottom - 1, 2).len(), 1);
+        assert_eq!((mixer::body(full, true, 2), mixer::body(full, true, 0)), (bh, full));
+        let r = rows[0].0;
+        assert_eq!((mixer::percent(&r, r.left), mixer::percent(&r, r.right)), (0, 100));
+        let middle = (r.left + sc(94) + r.right - sc(46)) / 2;
+        assert!((49..=51).contains(&mixer::percent(&r, middle)));
+    }
+
+    #[test]
+    fn volume_rows_stay_until_the_island_closes() {
+        let app = |key: &str, pct, active| mixer::App { key: key.into(), name: key.into(), pct, active };
+        let mut rows = vec![];
+        mixer::merge(&mut rows, &[app("a", 40, true), app("b", 50, false)]);
+        mixer::merge(&mut rows, &[app("a", 60, false), app("b", 50, true)]);
+        assert_eq!(rows.iter().map(|r| (r.key.as_str(), r.pct)).collect::<Vec<_>>(), [("a", 60), ("b", 50)]);
+        let many: Vec<_> = ["c", "d", "e", "f"].iter().map(|k| app(k, 1, true)).collect();
+        mixer::merge(&mut rows, &many);
+        assert_eq!(rows.len(), 4);
     }
 
     #[test]

@@ -62,7 +62,9 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     if asking && lh > COMPACT.1 + 8.0 {
         card::draw(dc, w, h, top_pad, hot, fonts.semi, fonts.small, card::Colors { bg, white, dim, accent });
     } else if !alert && !asking && lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0 {
-        // open
+        // open; with volume rows under it, the rest lays out as if the island ended above them
+        let apps = mixer::rows();
+        let (full, h) = (h, mixer::body(h, m.is_some(), apps.len()));
         let y = |v: i32| top_pad + sc(v);
         let btns = buttons(w, h, m.is_some(), timer, DATE_W.get());
         let muted = VOL.get().1;
@@ -126,12 +128,13 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             }
         }
         if has_controls(h) {
-            for (r, b) in &btns {
+            for (r, b) in btns.iter().chain(&mixer::slots(w, h, full, apps.len())) {
                 let d = (r.bottom - r.top) as f32;
                 let is_hot = hot == Some(*b);
                 SelectObject(dc, fonts.glyph);
                 match b {
                     Btn::Date => {} // drawn with the date line above
+                    Btn::App(i) => mixer::paint(dc, *r, &apps[*i], is_hot, fonts.small, [bg, white, dim, accent]),
                     Btn::Seek => {
                         let Some(m) = m.filter(|m| m.len > 0) else { continue };
                         let (cy, th) = ((r.top + r.bottom) / 2, sc(if is_hot { 5 } else { 3 }).max(2));

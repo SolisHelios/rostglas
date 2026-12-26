@@ -42,25 +42,18 @@ pub(super) unsafe fn set_through(h: HWND, on: bool) {
     }
 }
 
-/// The sound goes to the next output in the list (with two of them: to the other one).
-pub(super) fn next_output() {
-    let d = winrust_common::audio::devices(false);
-    if d.len() > 1 {
-        let cur = d.iter().position(|x| x.default).unwrap_or(0);
-        winrust_common::audio::set_default(&d[(cur + 1) % d.len()].id);
-    }
-}
-
 /// The button of the open island at this window point.
 pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
     if let Some(found) = card::button_at(x, y) {
         return found;
     }
     let (w, hh, timer) = ST.with_borrow(|s| (sc(s.w as i32), sc(s.h as i32), s.timer_end != 0));
-    if !has_controls(hh) {
+    let (has_media, rows) = (media().is_some(), mixer::count());
+    let bh = mixer::body(hh, has_media, rows);
+    if !has_controls(bh) {
         return None;
     }
-    buttons(w, hh, media().is_some(), timer, DATE_W.get()).into_iter().find(|(r, _)| hit(r, x, y))
+    buttons(w, bh, has_media, timer, DATE_W.get()).into_iter().chain(mixer::slots(w, bh, hh, rows)).find(|(r, _)| hit(r, x, y))
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -77,10 +70,12 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             // Pause only on the actual alert. The strip above it still opens the island.
             let holding = alert && !was_open && hit.is_some_and(|(_, y)| y >= 0);
             let over = if on() && !holding { hit } else { None };
-            let hot = over.filter(|_| was_open || asking).and_then(|(x, y)| button_at(x, y)).map(|(_, b)| b);
             // a pressed button is a drag (a window carried to the top edge) or a click meant for what is under the line
             // (a click on the open island never gets here as one: it is open already)
             let pressed = GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0;
+            let drag = mixer::dragging(pressed);
+            let hot = drag.map(Btn::App).or_else(|| over.filter(|_| was_open || asking).and_then(|(x, y)| button_at(x, y)).map(|(_, b)| b));
+            let over = over.or(drag.map(|_| (-1, -1))); // a slider held beside the island keeps it open
             let mut pt: POINT = zeroed();
             GetCursorPos(&mut pt);
             let (changed, waiting, open) = ST.with_borrow_mut(|s| {
@@ -131,6 +126,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 (c, over.is_some() && !hover && !s.block, s.hover || s.pinned || asking)
             });
             set_through(h, !open);
+            mixer::tick(t);
             if ST.with_borrow(|s| t.saturating_sub(s.last_watch) >= 80) {
                 ST.with_borrow_mut(|s| s.last_watch = t);
                 watch(t);
@@ -139,7 +135,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             // full frame rate only while the shape moves; the equalizer alone gets 20 fps; at rest ten looks a second
             let (hover, alpha, burst) = ST.with_borrow(|s| (s.hover, s.alpha, t < s.burst));
             let shape_moves = ST.with_borrow(|s| s.vw.abs() > 1.0 || s.vh.abs() > 1.0 || (s.alpha > 0.0 && s.alpha < 1.0 && s.alpha != NUB_ALPHA));
-            let ms = if shape_moves || changed || glass::fading() {
+            let ms = if shape_moves || changed || drag.is_some() || glass::fading() {
                 FRAME_MS
             } else if waiting || burst {
                 FRAME_MS * 2 // the pointer rests on the edge, or the volume is about to change
@@ -190,6 +186,11 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             SetTimer(h, TIMER, FRAME_MS, None); // the new track, or new glass (liquid asks for a paint), at once
             DefWindowProcW(h, msg, wp, lp)
         }
+        WM_MIXER => {
+            mixer::take(h);
+            0
+        }
+        WM_MOUSEMOVE | WM_LBUTTONUP | WM_CAPTURECHANGED | WM_MOUSEWHEEL if mixer::mouse(h, msg, wp, lp) => 0,
         WM_KEYS => {
             if alerting() {
                 if wp != 0 {
@@ -226,7 +227,8 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     toggle_mute();
                     ST.with_borrow_mut(|s| s.vol = None); // its own doing: nothing to announce
                 }
-                Some((_, Btn::Output)) => next_output(),
+                Some((_, Btn::Output)) => mixer::next_output(),
+                Some((r, Btn::App(i))) => mixer::press(h, i, &r, x),
                 Some((_, Btn::Shot)) => {
                     // out of the picture first: the screen is copied as it is
                     ST.with_borrow_mut(|s| {

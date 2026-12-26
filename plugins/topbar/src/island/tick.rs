@@ -119,7 +119,10 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             size = Size::Agent;
         }
         let wide = playing && !timer;
-        let (tw, th) = dims(size, wide, m.is_some(), music);
+        let (tw, mut th) = dims(size, wide, m.is_some(), music);
+        if size == Size::Expanded {
+            th += mixer::count() as f32 * mixer::ROW_H;
+        }
         // real elapsed time, but never much more than a frame: after a rest the first step would jump half the way
         // Instant, not the tick count: that one only moves every 16 ms, and frames come closer than that
         let at = std::time::Instant::now();
