@@ -169,6 +169,23 @@ pub(crate) unsafe fn display_now() -> SYSTEMTIME {
     if FileTimeToSystemTime(&ft, &mut shifted) == 0 { utc } else { shifted }
 }
 
+/// The time of day at `unix` seconds as the bar writes it ("21:30"): its zone, 12 or 24 hours. None out of range.
+pub(crate) unsafe fn time_of(unix: u64) -> Option<String> {
+    let (off, h24) = clock_prefs();
+    let shift = off.map_or(0, |h| h as i64 * 3600);
+    let ticks = (unix.min(1 << 40) as i64 + 11_644_473_600 + shift) as u64 * 10_000_000; // from 1601, in 100 ns
+    let ft = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+    let mut t: SYSTEMTIME = zeroed();
+    if FileTimeToSystemTime(&ft, &mut t) == 0 {
+        return None;
+    }
+    if off.is_none() {
+        let utc = t;
+        windows_sys::Win32::System::Time::SystemTimeToTzSpecificLocalTime(null(), &utc, &mut t);
+    }
+    Some(clock_texts_for(&t, 0x0400, h24.unwrap_or(off.is_some()), false).0)
+}
+
 pub(super) unsafe fn set_overlay(w: HWND, icon: HICON) {
     if IsWindow(w) == 0 { return; }
     let copy = if icon.is_null() { null_mut() } else { CopyIcon(icon) };

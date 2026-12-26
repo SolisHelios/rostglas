@@ -368,10 +368,20 @@ mod tests {
         let q = quota::parse(r#"{"five":34.5,"five_reset":2000,"week":12.0,"week_reset":900,"at":820}"#);
         assert_eq!(quota::short(Some(q), 1000), "Claude 35%");
         assert_eq!(quota::short(Some(q), 2000), "Claude –");
-        let line = quota::long(q, 1000);
-        assert!(line.contains("35 %") && line.contains('–') && line.contains(" 3 ") && !line.contains("12 %"), "{line}");
+        let [(five, _), (week, _)] = unsafe { quota::lines(q, 1000) };
+        assert!(five.contains("35 %") && five.contains(':'), "{five}"); // used, and when it is free again
+        assert!(week.contains('–') && week.contains(" 3 ") && !week.contains("12 %"), "{week}");
+        let [(five, _), _] = unsafe { quota::lines(q, 2000) };
+        assert!(five.contains('–') && !five.contains(':'), "{five}");
         assert_eq!(quota::short(Some(quota::parse("{broken")), 1000), "Claude –");
         assert_eq!(quota::short(None, 1000), "Claude –");
+    }
+
+    #[test]
+    fn a_quota_nearly_used_up_is_orange_then_red() {
+        let (orange, red) = (Some(rgb(255, 159, 10)), Some(rgb(255, 69, 58)));
+        assert_eq!([79, 80, 94, 95, 100].map(|p| quota::warning(Some(p))), [None, orange, orange, red, red]);
+        assert_eq!(quota::warning(None), None);
     }
 
     #[test]

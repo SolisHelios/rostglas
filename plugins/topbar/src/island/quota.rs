@@ -1,4 +1,5 @@
 //! topbar: the Claude quota a status line script leaves in %APPDATA%, shown by the island.
+use super::rgb;
 
 /// What `topbar-claude-limits.json` says; what the script left out (all of it in a broken file) is None.
 #[derive(Clone, Copy)]
@@ -45,21 +46,41 @@ fn used(pct: Option<f64>, reset: Option<u64>, now: u64) -> Option<i64> {
     pct.filter(|_| reset.is_none_or(|r| r > now)).map(|p| p.round() as i64)
 }
 
-/// The compact pill's "Claude 34%".
-pub(super) fn short(q: Option<Quota>, now: u64) -> String {
-    q.and_then(|q| used(q.five, q.five_reset, now)).map_or_else(|| "Claude –".into(), |p| format!("Claude {p}%"))
+/// The percent used of the five hours.
+pub(super) fn five(q: Option<Quota>, now: u64) -> Option<i64> {
+    q.and_then(|q| used(q.five, q.five_reset, now))
 }
 
-/// The open island's line: both windows and how old the figures are.
-pub(super) fn long(q: Quota, now: u64) -> String {
+/// The compact pill's "Claude 34%".
+pub(super) fn short(q: Option<Quota>, now: u64) -> String {
+    five(q, now).map_or_else(|| "Claude –".into(), |p| format!("Claude {p}%"))
+}
+
+/// From 80 % a value is orange, from 95 % red.
+pub(super) fn warning(pct: Option<i64>) -> Option<u32> {
+    match pct? {
+        95.. => Some(rgb(255, 69, 58)),
+        80.. => Some(rgb(255, 159, 10)),
+        _ => None,
+    }
+}
+
+/// The open island's two lines, each with its warning colour: the five hours and when they are free again, the week
+/// and how old the figures are.
+pub(super) unsafe fn lines(q: Quota, now: u64) -> [(String, Option<u32>); 2] {
     let show = |p: Option<i64>| p.map_or_else(|| "–".into(), |p| format!("{p} %"));
-    let (five, week) = (show(used(q.five, q.five_reset, now)), show(used(q.week, q.week_reset, now)));
+    let (five, week) = (five(Some(q), now), used(q.week, q.week_reset, now));
     let (hours, days) = (t!("5 ч", "5 h", de: "5 Std.", tw: "5 小時"), t!("неделя", "week", de: "Woche", tw: "週"));
-    let mut text = format!("Claude  {hours} {five} · {days} {week}");
+    let mut top = format!("{hours} {}", show(five));
+    if let Some(at) = q.five_reset.filter(|_| five.is_some()).and_then(|r| crate::time_of(r)) {
+        top += " · ";
+        top += &tf!("свободно в {}", "free at {}", de: "frei um {}", tw: "{} 恢復", at);
+    }
+    let mut bottom = format!("{days} {}", show(week));
     if let Some(at) = q.at {
         let min = now.saturating_sub(at) / 60;
-        text += " · ";
-        text += &if min < 60 { tf!("{} мин назад", "{} min ago", de: "vor {} Min.", tw: "{} 分鐘前", min) } else { tf!("{} ч назад", "{} h ago", de: "vor {} Std.", tw: "{} 小時前", min / 60) };
+        bottom += " · ";
+        bottom += &if min < 60 { tf!("{} мин назад", "{} min ago", de: "vor {} Min.", tw: "{} 分鐘前", min) } else { tf!("{} ч назад", "{} h ago", de: "vor {} Std.", tw: "{} 小時前", min / 60) };
     }
-    text
+    [(top, warning(five)), (bottom, warning(week))]
 }

@@ -6,11 +6,13 @@ use super::*;
 /// it only measures.
 unsafe fn stats_line(dc: HDC, font: HFONT, r: RECT, ink: Option<u32>) -> i32 {
     let system = crate::widgets::island_stats();
-    let claude = quota::short(quota::quota(), quota::unix());
+    let (q, now) = (quota::quota(), quota::unix());
+    let claude = quota::short(q, now);
     let after = r.left + text_size(dc, font, &system).0 + sc(10);
     if let Some(dim) = ink {
         text(dc, &system, r, dim, DT_LEFT);
-        text(dc, &claude, RECT { left: after.min(r.right), ..r }, dim, DT_LEFT);
+        let ink = quota::warning(quota::five(q, now)).unwrap_or(dim);
+        text(dc, &claude, RECT { left: after.min(r.right), ..r }, ink, DT_LEFT);
     }
     after + text_size(dc, font, &claude).0 - r.left
 }

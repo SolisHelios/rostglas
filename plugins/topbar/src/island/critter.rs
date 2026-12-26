@@ -120,8 +120,14 @@ pub(super) unsafe fn block(dc: HDC, r: RECT, font: HFONT, dim: u32, ink: u32) {
     let d = (sc(mixer::BLOCK_H as i32) / 12).max(1); // whole px per cell: the pixels stay square
     paint(dc, r.left + sc(6), (r.top + r.bottom) / 2, d, ink);
     SelectObject(dc, font);
-    let line = quota::quota().map_or_else(|| "Claude –".into(), |q| quota::long(q, quota::unix()));
-    text(dc, &line, RECT { left: r.left + sc(16) + 20 * d, right: r.right - sc(6), ..r }, dim, DT_LEFT);
+    let at = RECT { left: r.left + sc(16) + 20 * d, right: r.right - sc(6), ..r };
+    let Some(q) = quota::quota() else {
+        text(dc, "Claude –", at, dim, DT_LEFT);
+        return;
+    };
+    let (mid, [five, week]) = ((r.top + r.bottom) / 2, quota::lines(q, quota::unix()));
+    text(dc, &five.0, RECT { top: r.top + sc(4), bottom: mid, ..at }, five.1.unwrap_or(dim), DT_LEFT);
+    text(dc, &week.0, RECT { top: mid, bottom: r.bottom - sc(4), ..at }, week.1.unwrap_or(dim), DT_LEFT);
 }
 
 /// 20 x 12 cells of `d` px, the left edge at `x`, centred on `mid`; `ink` is the text's colour.
