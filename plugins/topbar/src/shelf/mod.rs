@@ -190,7 +190,7 @@ pub(crate) unsafe fn update() {
     }
     let mut hs = std::collections::hash_map::DefaultHasher::new();
     (apps.iter().map(|(i, f)| (*i as isize, *f)).collect::<Vec<_>>(), &words, SCALE.get().to_bits(), p_.accent, p_.text).hash(&mut hs);
-    (g.liquid, g.tint, g.clarity, g.round, winrust_common::style::mac_light()).hash(&mut hs);
+    (g.liquid, g.tint, g.clarity, g.round, winrust_common::style::mac_light(), g.color, liquid::hue::bits()).hash(&mut hs);
     let still = hs.finish();
     time.hash(&mut hs);
     let sig = hs.finish() | 1;

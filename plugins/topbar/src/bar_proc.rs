@@ -23,6 +23,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
     if msg == WM_SETTINGCHANGE {
         clear_clock_date(); // regional formats can change during the day
         touchpad::setting_changed(hwnd, lp); // the touchpad swipes changed in Settings
+        if wp == 0x14 { liquid::hue::reload(); } // another wallpaper: its colour in the glass
         if wp == SPI_SETNONCLIENTMETRICS as usize && BAR.load(Relaxed) == hwnd as isize { // one style notice: open plugins rebuild their fonts too
             i18n::style::broadcast();
         }
@@ -247,6 +248,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
         }
         WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),
+        liquid::hue::CHANGED => liquid::hue::repaint(),
         WM_DESTROY => {
             tiler::close(); dim::shutdown(hwnd); // the tiled windows go back where they were
             lang::stop();

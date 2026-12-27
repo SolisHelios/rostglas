@@ -78,7 +78,7 @@ unsafe fn bake(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i32, mat: Mat
     CACHE.with_borrow_mut(|c| {
         let e = c.entry(id).or_default();
         e.live = live;
-        let key = Key { serial: if use_gpu { e.serial } else { 0 }, x: scene.left, y: scene.top, w, h, radius, mat: mat as u8, tint: cfg.tint, clarity: cfg.clarity, light, gpu: use_gpu };
+        let key = Key { serial: if use_gpu { e.serial } else { 0 }, x: scene.left, y: scene.top, w, h, radius, mat: mat as u8, tint: cfg.tint, clarity: cfg.clarity, light, gpu: use_gpu, hue: hue::bits(), color: cfg.color };
         if e.key != key || e.baked.len() != frame.len() {
             let t0 = std::time::Instant::now();
             let (sw, sh) = (w + 2 * m, h + 2 * m);
@@ -130,7 +130,7 @@ unsafe fn bake(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i32, mat: Mat
                 }
                 let k = 1.0 / f as f32;
                 let (reply, got) = sync_channel(1);
-                let job = Job { hwnd: id, w: lw as u32, h: lh as u32, ppp: crate::SCALE.get().max(0.5) * k, bg, shape: [m as f32 * k, m as f32 * k, w as f32 * k, h as f32 * k, radius as f32 * k], mat, tint: cfg.tint as f32 / 100.0, clarity: cfg.clarity as f32 / 100.0, light };
+                let job = Job { hwnd: id, w: lw as u32, h: lh as u32, ppp: crate::SCALE.get().max(0.5) * k, bg, shape: [m as f32 * k, m as f32 * k, w as f32 * k, h as f32 * k, radius as f32 * k], mat, tint: cfg.tint as f32 / 100.0, clarity: cfg.clarity as f32 / 100.0, light, hue: hue::tint(cfg.color, light) };
                 asked = match TX.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                     Some(t) => match t.try_send((job, reply)) {
                         Ok(()) => Some((key, got, t0)),

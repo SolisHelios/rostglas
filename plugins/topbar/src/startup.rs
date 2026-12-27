@@ -241,7 +241,7 @@ pub(super) fn run() {
         announce(); // apps already running re-add their icons to us
         SetTimer(hwnd, 1, 1000, None); // status poll; windows come from win_event
         SetTimer(hwnd, LANG_TIMER, lang::LANG_FAST_MS, None); // lang_ready slows it down when nothing needs the fast tick
-        BAR.store(hwnd as isize, Relaxed);
+        BAR.store(hwnd as isize, Relaxed); liquid::hue::reload(); // the glass's colour, from the wallpaper
         touchpad::start(hwnd); // the three-finger swipes Explorer cannot do (or does with its own switcher) without its taskbar
         i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not
         shared::let_users_write();

@@ -263,6 +263,7 @@ mod tests {
         assert_eq!(parse_glass(&glass_text(&GlassCfg { look: 5, ..GLASS_DEFAULT })).look, 5);
         // the most opened apps fill Start's grid unless switched off
         assert!(old.mostused && !parse_glass(&glass_text(&GlassCfg { mostused: false, ..GLASS_DEFAULT })).mostused);
+        assert_eq!((old.color, parse_glass("color=0\n").color), (12, 0));
     }
 
 

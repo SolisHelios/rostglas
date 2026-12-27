@@ -15,6 +15,8 @@ pub(super) struct Job {
     pub(super) tint: f32,
     pub(super) clarity: f32,
     pub(super) light: bool,
+    /// The wallpaper's colour in the glass (hue.rs); None: neutral.
+    pub(super) hue: Option<Color>,
 }
 
 /// Without a job for this long, the worker gives back the video memory the next one makes again anyway. Long enough
@@ -78,7 +80,7 @@ pub(crate) fn warm() {
         HAD_GPU.store(true, Relaxed);
         reset.1 = true;
         hl.set_full_redraw(true);
-        let mut scene = Scene { img: None, next: None, shape: [0.0; 5], mat: Mat::Panel, tint: 0.3, clarity: 0.4, light: true };
+        let mut scene = Scene { img: None, next: None, shape: [0.0; 5], mat: Mat::Panel, tint: 0.3, clarity: 0.4, light: true, hue: None };
         // one frame first: shaders and pipelines are built before the first surface needs them
         hl.step(&mut scene, 1.0 / 60.0, &[]);
         if hl.is_lost() {
@@ -138,6 +140,7 @@ pub(crate) fn warm() {
             scene.tint = job.tint;
             scene.clarity = job.clarity;
             scene.light = job.light;
+            scene.hue = job.hue;
             hl.step(&mut scene, 1.0 / 60.0, &[]);
             let px = if hl.is_lost() { Vec::new() } else { hl.pixels() };
             if hl.is_lost() {
@@ -225,6 +228,7 @@ struct Scene {
     tint: f32,
     clarity: f32,
     light: bool,
+    hue: Option<Color>,
 }
 
 impl App for Scene {
@@ -262,6 +266,7 @@ impl App for Scene {
         };
         m.shadow = 0.0;
         m.light_spill = 0.0;
+        m.tint = self.hue;
         Panel::new("surface", rect(x / ppp, y / ppp, w / ppp, h / ppp)).corner(Corner::Radius(r / ppp)).material(m).padding(0.0).show(ctx, |_| {});
     }
 }

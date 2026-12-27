@@ -42,6 +42,7 @@ pub(crate) enum Mat {
 mod capture;
 mod fade;
 mod gpu;
+pub(crate) mod hue;
 mod strip;
 mod surface;
 mod tilt_fill;

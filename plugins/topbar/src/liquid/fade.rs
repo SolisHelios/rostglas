@@ -17,6 +17,8 @@ pub(super) struct Key {
     pub(super) clarity: u8,
     pub(super) light: bool,
     pub(super) gpu: bool,
+    pub(super) hue: u32,
+    pub(super) color: u8,
 }
 
 /// What a surface remembers between frames.
