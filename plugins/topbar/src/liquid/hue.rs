@@ -60,7 +60,7 @@ fn main_hue(px: &[u32]) -> Option<(f32, f32)> {
         let [r, g, b] = [16, 8, 0].map(|s| (p >> s & 255) as f32);
         let max = r.max(g).max(b);
         let c = max - r.min(g).min(b);
-        if c < 32.0 || c < max * 0.25 {
+        if c < 20.0 || c < max * 0.15 {
             continue;
         }
         let h = 60.0 * if max == r { ((g - b) / c).rem_euclid(6.0) } else if max == g { (b - r) / c + 2.0 } else { (r - g) / c + 4.0 };
@@ -169,6 +169,12 @@ mod tests {
         assert!((h - 216.0).abs() < 1.0 && s == 0.75, "{h} {s}");
         let packed = pack((h, s));
         assert_eq!([packed >> 7 & 511, packed & 127], [216, 75]);
+    }
+
+    #[test]
+    fn a_dull_cast_is_a_colour() {
+        let px = [[0x46_4A4Au32; 60], [0x30_4848; 60]].concat();
+        assert_eq!(main_hue(&px).map(|(h, s)| (h.round(), s)), Some((180.0, 0.35)));
     }
 
     #[test]
