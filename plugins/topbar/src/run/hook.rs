@@ -17,7 +17,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             return 1;
         }
         // Ctrl+V and Ctrl+C with the pointer on the open island are its own; before the injected check, so they can be tested
-        if [b'C', b'V'].iter().any(|&c| k.vkCode == u32::from(c)) && island::clip_key(k.vkCode, down0, held_mods(k)) {
+        if b"CV".iter().any(|&c| k.vkCode == u32::from(c)) && island::clip_key(k.vkCode, down0, held_mods(k)) {
             return 1;
         }
         if k.vkCode == VK_F1 as u32 {
