@@ -156,7 +156,7 @@ unsafe fn read() {
     let mut looks = 0u32;
     while now().saturating_sub(ASKED.load(Relaxed)) < 500 {
         // once a second: Windows may play on another device now
-        if looks % 25 == 0 {
+        if looks.is_multiple_of(25) {
             let device = winrust_common::audio::default_device(false);
             let id = device.as_ref().and_then(winrust_common::audio::dev_id);
             if meter.as_ref().map(|m| &m.0) != id.as_ref() {
