@@ -42,6 +42,24 @@ pub(super) unsafe fn hide(host: HWND) {
     each(host, |h, _| { ShowWindow(h, SW_HIDE); });
 }
 
+/// Wakes the island for a change it should show at once (fullscreen came or went); does nothing while it is off.
+pub(crate) unsafe fn wake() {
+    let h = ST.with_borrow(|s| s.hwnd);
+    if !h.is_null() {
+        retop(h);
+        SetTimer(h, TIMER, FRAME_MS, None);
+    }
+}
+
+/// Another app may have put itself in the top band: take the top again (no move, no size, no activation).
+pub(super) unsafe fn retop(h: HWND) {
+    if ST.with_borrow(|s| s.shown) {
+        each(h, |h, _| {
+            SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        });
+    }
+}
+
 pub(super) fn origin(area: [i32; 4], width: i32, gap: i32) -> POINT {
     POINT { x: area[0] + (area[2] - area[0] - width) / 2, y: area[1] + gap }
 }

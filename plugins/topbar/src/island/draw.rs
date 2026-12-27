@@ -77,7 +77,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         card::draw(dc, w, h, top_pad, hot, fonts.semi, fonts.small, card::Colors { bg, white, dim, accent });
     } else if !alert && !asking && lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0 {
         // open; with volume rows under it, the rest lays out as if the island ended above them
-        let apps = mixer::rows();
+        let (apps, parked) = (mixer::rows(), files::rows());
         let (full, (h, rows_top)) = (h, mixer::split(h, m.is_some()));
         let y = |v: i32| top_pad + sc(v);
         let btns = buttons(w, h, m.is_some(), timer, DATE_W.get());
@@ -92,6 +92,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             Some(Btn::Timer) => Some(t!("Таймер: 5 мин", "Timer: 5 min", ar: "المؤقّت: 5 دقائق", tw: "計時器：5 分鐘", zh: "计时 5 分钟", es: "Temporizador: 5 min", uk: "Таймер: 5 хв", fr: "Minuteur : 5 min", de: "Timer: 5 Min.", tr: "Zamanlayıcı: 5 dk").to_string()),
             _ => None,
         };
+        let label = hud.as_ref().filter(|h| h.0 == G_FILE).map(|h| h.1.clone()).or(label);
         match m {
             Some(m) => {
                 // top row: a tile in the accent's tint, title over artist, the equalizer while it plays
@@ -146,13 +147,14 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             critter::block(dc, under, fonts.small, dim, white);
         }
         if has_controls(h) {
-            for (r, b) in btns.iter().chain(&mixer::slots(w, rows_top, full, apps.len())) {
+            for (r, b) in btns.iter().chain(&mixer::slots(w, rows_top, full, apps.len())).chain(&files::slots(w, rows_top, full, apps.len(), parked.len())) {
                 let d = (r.bottom - r.top) as f32;
                 let is_hot = hot == Some(*b);
                 SelectObject(dc, fonts.glyph);
                 match b {
                     Btn::Date => {} // drawn with the date line above
                     Btn::App(i) => mixer::paint(dc, *r, &apps[*i], is_hot, fonts.small, [bg, white, dim, accent]),
+                    Btn::File(i) | Btn::Unfile(i) => files::paint(dc, *r, &parked[*i], *b, is_hot, fonts.small, [bg, white, dim]),
                     Btn::Seek => {
                         let Some(m) = m.filter(|m| m.len > 0) else { continue };
                         let (cy, th) = ((r.top + r.bottom) / 2, sc(if is_hot { 5 } else { 3 }).max(2));

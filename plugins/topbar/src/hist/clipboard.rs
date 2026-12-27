@@ -126,7 +126,7 @@ pub(crate) unsafe fn open(owner: HWND) -> bool {
     })
 }
 
-unsafe fn set_bytes(bar: HWND, fmt: u32, bytes: &[u8]) -> bool {
+pub(crate) unsafe fn set_bytes(bar: HWND, fmt: u32, bytes: &[u8]) -> bool {
     let g = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
     if g.is_null() {
         return false;

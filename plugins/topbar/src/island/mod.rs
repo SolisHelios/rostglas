@@ -4,7 +4,8 @@
 //! the volume, the brightness, Caps Lock, Num Lock, Scroll Lock, the sound output, the charger, a new track, a reminder, a timer that ran out.
 //! It opens when the pointer rests on the top edge of the screen over it: the track with its position and
 //! previous / play-pause / next, or the time and date, and four buttons (mute, next sound output, screenshot, timer).
-//! A click keeps it open (a second click lets it go), a right click closes it. It hides while a fullscreen app runs:
+//! A click keeps it open (a second click lets it go), a right click closes it. Files parked in it (files.rs) show as
+//! rows under the open island. It hides while a fullscreen app runs:
 //! only the answer to a key (the volume, the brightness, a lock key) still shows there, and not even that over a game
 //! that owns the screen.
 //!
@@ -21,6 +22,7 @@ mod card;
 mod critter;
 mod draw;
 mod feed;
+mod files;
 mod gfx;
 mod glass;
 mod layout;
@@ -41,7 +43,7 @@ pub(crate) use layout::{alerting, alerts_enabled, hud_on, is_island, preview_siz
 use layout::hit;
 use tick::*;
 pub(crate) use glass::behind_changed;
-pub(crate) use wnd::wake;
+pub(crate) use screens::wake;
 use wnd::proc;
 
 const CLASS: &str = "topbar_island";
@@ -69,6 +71,7 @@ const WM_KEYS: u32 = WM_APP + 42; // from the keyboard hook: wp 0 = a volume key
 const WM_LOCK_STATE: u32 = WM_APP + 43; // wp is the key, lp is the new toggle state
 const WM_AGENT: u32 = WM_APP + 44; // Claude Code said something (agent::pipe)
 const WM_MIXER: u32 = WM_APP + 45; // the sound sessions have been read
+const WM_FILES: u32 = WM_APP + 46; // the parked files' originals have been looked for
 
 // sizes in logical px (width, height)
 const NUB: (f32, f32) = (36.0, 4.0); // at rest
@@ -91,6 +94,7 @@ const G_MUTE: &str = "\u{E74F}";
 const G_OUTPUT: &str = "\u{E7F5}";
 const G_SHOT: &str = "\u{E722}";
 const G_TIMER: &str = "\u{E916}";
+const G_FILE: &str = "\u{E8A5}";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Size {
@@ -116,6 +120,8 @@ enum Btn {
     Date, // the date under the clock: opens the month
     App(usize), // an app's volume row under the open island
     Critter,    // the critter of the open island: to its session's terminal
+    File(usize),   // a parked file's row: to the clipboard
+    Unfile(usize), // its x
     Deny,
     Term,
     Allow,

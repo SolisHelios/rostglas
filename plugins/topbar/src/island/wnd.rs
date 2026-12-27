@@ -1,4 +1,4 @@
-//! topbar: Dynamic Island window procedure, pointer hit-testing, and wake helpers.
+//! topbar: Dynamic Island window procedure and pointer hit-testing.
 
 use super::*;
 use super::feed::lock_state;
@@ -53,7 +53,8 @@ pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
     if !has_controls(bh) {
         return None;
     }
-    buttons(w, bh, has_media, timer, DATE_W.get()).into_iter().chain(mixer::slots(w, top, hh, rows)).chain(critter::slot(w, bh, hh)).find(|(r, _)| hit(r, x, y))
+    let parked = files::slots(w, top, hh, rows, files::count());
+    buttons(w, bh, has_media, timer, DATE_W.get()).into_iter().chain(mixer::slots(w, top, hh, rows)).chain(parked).chain(critter::slot(w, bh, hh)).find(|(r, _)| hit(r, x, y))
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -127,6 +128,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             });
             set_through(h, !open);
             mixer::tick(t);
+            files::tick();
             privacy::tick(t);
             if ST.with_borrow(|s| t.saturating_sub(s.last_watch) >= 80) {
                 ST.with_borrow_mut(|s| s.last_watch = t);
@@ -152,7 +154,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     }
                     due
                 }) {
-                    retop(h);
+                    screens::retop(h);
                 }
                 WATCH_MS
             };
@@ -189,6 +191,10 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
         }
         WM_MIXER => {
             mixer::take(h);
+            0
+        }
+        WM_FILES => {
+            files::take();
             0
         }
         WM_MOUSEMOVE | WM_LBUTTONUP | WM_CAPTURECHANGED | WM_MOUSEWHEEL if mixer::mouse(h, msg, wp, lp) => 0,
@@ -230,6 +236,8 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 }
                 Some((_, Btn::Output)) => mixer::next_output(),
                 Some((r, Btn::App(i))) => mixer::press(h, i, &r, x),
+                Some((_, Btn::File(i))) => files::copy(h, i),
+                Some((_, Btn::Unfile(i))) => files::remove(i),
                 Some((_, Btn::Critter)) => critter_click(),
                 Some((_, Btn::Shot)) => {
                     // out of the picture first: the screen is copied as it is
@@ -278,23 +286,5 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
         }
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
         _ => DefWindowProcW(h, msg, wp, lp),
-    }
-}
-
-/// Wakes the island for a change it should show at once (fullscreen came or went); does nothing while it is off.
-pub(crate) unsafe fn wake() {
-    let h = ST.with_borrow(|s| s.hwnd);
-    if !h.is_null() {
-        retop(h);
-        SetTimer(h, TIMER, FRAME_MS, None);
-    }
-}
-
-/// Another app may have put itself in the top band: take the top again (no move, no size, no activation).
-pub(super) unsafe fn retop(h: HWND) {
-    if ST.with_borrow(|s| s.shown) {
-        screens::each(h, |h, _| {
-            SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-        });
     }
 }

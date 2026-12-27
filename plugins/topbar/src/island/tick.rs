@@ -124,7 +124,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             tw += privacy::ROOM;
         }
         if size == Size::Expanded {
-            th += mixer::BLOCK_H + mixer::count() as f32 * mixer::ROW_H;
+            th += mixer::BLOCK_H + (mixer::count() + files::count()) as f32 * mixer::ROW_H;
         }
         // real elapsed time, but never much more than a frame: after a rest the first step would jump half the way
         // Instant, not the tick count: that one only moves every 16 ms, and frames come closer than that

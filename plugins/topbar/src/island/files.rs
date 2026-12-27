@@ -1,0 +1,253 @@
+//! topbar: files parked in the island. Only their paths are kept, never a file is touched: one per line in
+//! `%APPDATA%\topbar-island-files.txt`. A click on a row puts the file on the clipboard, its x forgets it.
+
+use super::*;
+use std::io::Read;
+
+const MAX: usize = 5;
+const LONGEST: usize = 1024; // bytes of a path
+const CF_HDROP: u32 = 15;
+pub(super) const ROWS_H: f32 = MAX as f32 * mixer::ROW_H;
+
+#[derive(Clone)]
+pub(super) struct Parked {
+    path: String,
+    gone: bool, // the original was not there at the last look
+}
+
+#[derive(PartialEq, Debug)]
+enum Put {
+    New,
+    Known,
+    Full,
+    Bad,
+}
+
+thread_local! {
+    static LIST: RefCell<Vec<Parked>> = RefCell::new(parse(&read()));
+    static ASKED: Cell<bool> = const { Cell::new(false) }; // the originals were looked for since it opened
+}
+static MISSING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static LOOKING: AtomicBool = AtomicBool::new(false);
+
+fn file() -> std::path::PathBuf {
+    crate::appdata_file("topbar-island-files.txt")
+}
+
+/// The saved list's text. The file is the user's and this process may be elevated: only so much of it is read.
+fn read() -> String {
+    let mut bytes = Vec::new();
+    if let Ok(f) = std::fs::File::open(file()) {
+        let _ = f.take(64 * 1024).read_to_end(&mut bytes);
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// A path into the list. It is text only, never opened or run.
+fn put(list: &mut Vec<Parked>, path: &str) -> Put {
+    if path.len() > LONGEST || path.chars().any(char::is_control) || !std::path::Path::new(path).is_absolute() {
+        return Put::Bad;
+    }
+    let low = path.to_lowercase();
+    if let Some(p) = list.iter_mut().find(|p| p.path.to_lowercase() == low) {
+        p.gone = false;
+        return Put::Known;
+    }
+    if list.len() >= MAX {
+        return Put::Full;
+    }
+    list.push(Parked { path: path.to_string(), gone: false });
+    Put::New
+}
+
+fn parse(text: &str) -> Vec<Parked> {
+    let mut list = Vec::new();
+    for line in text.trim_start_matches('\u{feff}').lines() {
+        put(&mut list, line);
+    }
+    list
+}
+
+fn serialize(list: &[Parked]) -> String {
+    list.iter().map(|p| format!("{}\n", p.path)).collect()
+}
+
+fn save(list: &[Parked]) {
+    let _ = winrust_common::style::write_atomic_bytes(&file(), serialize(list).as_bytes());
+}
+
+pub(super) fn count() -> usize {
+    LIST.with_borrow(Vec::len)
+}
+
+pub(super) fn rows() -> Vec<Parked> {
+    LIST.with_borrow(Clone::clone)
+}
+
+/// The rows that fit whole into `h`, under `above` volume rows which start as `mixer::slots` has them under `top`:
+/// each row left of its x, and the x.
+pub(super) fn slots(w: i32, top: i32, h: i32, above: usize, rows: usize) -> Vec<(RECT, Btn)> {
+    let top = top + above as i32 * sc(mixer::ROW_H as i32);
+    mixer::slots(w, top, h, rows).into_iter().enumerate().flat_map(|(i, (r, _))| {
+        let x = r.right - sc(26);
+        [(RECT { right: x, ..r }, Btn::File(i)), (RECT { left: x, ..r }, Btn::Unfile(i))]
+    }).collect()
+}
+
+fn name(path: &str) -> &str {
+    path.trim_end_matches('\\').rsplit('\\').next().unwrap_or(path)
+}
+
+/// Where a name's ending (".pdf") starts, to keep it in sight when the name is cut; the length: it has none.
+fn ending(name: &str) -> usize {
+    name.rfind('.').filter(|&i| i > 0 && name.len() - i <= 8).unwrap_or(name.len())
+}
+
+/// A row's name (grey once the original is not there), or its x.
+pub(super) unsafe fn paint(dc: HDC, r: RECT, p: &Parked, b: Btn, hot: bool, font: HFONT, [bg, white, dim]: [u32; 3]) {
+    let x = matches!(b, Btn::Unfile(_));
+    if hot {
+        round_fill(dc, r, mix(bg, white, 0.11), (r.bottom - r.top) as f32);
+    }
+    SelectObject(dc, font);
+    if x {
+        text(dc, "×", r, if hot { white } else { dim }, DT_CENTER);
+        return;
+    }
+    let ink = if p.gone { mix(bg, white, 0.4) } else { white };
+    let at = RECT { left: r.left + sc(6), right: r.right - sc(6), ..r };
+    let name = name(&p.path);
+    let (stem, end) = name.split_at(ending(name));
+    if !end.is_empty() && text_size(dc, font, name).0 > at.right - at.left {
+        let cut = at.right - text_size(dc, font, end).0;
+        text(dc, stem, RECT { right: cut, ..at }, ink, DT_LEFT);
+        text(dc, end, RECT { left: cut, ..at }, ink, DT_LEFT);
+    } else {
+        text(dc, name, at, ink, DT_LEFT);
+    }
+}
+
+/// A short word about the files: in the open island's second line, and as a change once it closes.
+fn say(what: &str) {
+    ST.with_borrow_mut(|s| s.flash(G_FILE, what.to_string(), -1, 2400));
+}
+
+/// The CF_HDROP block of one file: a DROPFILES header (20 bytes, wide), the path, and two zeros.
+fn drop_block(path: &str) -> Vec<u8> {
+    let mut b = Vec::new();
+    for word in [20u32, 0, 0, 0, 1] {
+        b.extend(word.to_le_bytes()); // pFiles, pt.x, pt.y, fNC, fWide
+    }
+    b.extend(path.encode_utf16().chain([0, 0]).flat_map(u16::to_le_bytes));
+    b
+}
+
+/// A click on a row: the file goes to the clipboard, Ctrl+V in Explorer then copies it.
+pub(super) unsafe fn copy(h: HWND, i: usize) {
+    let Some(path) = LIST.with_borrow(|l| l.get(i).filter(|p| !p.gone).map(|p| p.path.clone())) else { return };
+    if crate::hist::set_bytes(h, CF_HDROP, &drop_block(&path)) {
+        say(t!("Скопировано", "Copied", ar: "تم النسخ", tw: "已複製", zh: "已复制", ja: "コピーしました", pt: "Copiado", cs: "Zkopírováno", es: "Copiado", de: "Kopiert", fr: "Copié", tr: "Kopyalandı", ko: "복사됨", uk: "Скопійовано"));
+    }
+}
+
+/// The x of a row: the entry goes, the file stays.
+pub(super) fn remove(i: usize) {
+    LIST.with_borrow_mut(|l| {
+        if i < l.len() {
+            l.remove(i);
+            save(l);
+        }
+    });
+}
+
+/// The original is not there. A drive letter the user mapped does not exist for the elevated bar: that says nothing.
+fn gone(path: &str) -> bool {
+    !std::path::Path::new(path).exists()
+        && !(path.get(1..2) == Some(":") && winrust_common::reg::subkeys(r"HKCU\Network").iter().any(|d| d.eq_ignore_ascii_case(&path[..1])))
+}
+
+/// From the island's timer: each time it opens, a worker looks which originals are still there (a network drive can
+/// take seconds to say so).
+pub(super) fn tick() {
+    let open = ST.with_borrow(|s| s.hover || s.pinned);
+    if ASKED.replace(open) || !open {
+        return;
+    }
+    let paths: Vec<String> = LIST.with_borrow(|l| l.iter().map(|p| p.path.clone()).collect());
+    crate::shared::spawn_one(&LOOKING, move || {
+        let missing = paths.into_iter().filter(|p| gone(p)).collect::<Vec<_>>();
+        *MISSING.lock().unwrap() = missing;
+        unsafe { PostMessageW(HWND_ISL.load(Relaxed) as HWND, WM_FILES, 0, 0) };
+    });
+}
+
+/// The worker's answer has come.
+pub(super) fn take() {
+    let missing = std::mem::take(&mut *MISSING.lock().unwrap());
+    LIST.with_borrow_mut(|l| l.iter_mut().for_each(|p| p.gone = missing.contains(&p.path)));
+    ST.with_borrow_mut(|s| s.dirty = true);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn paths(list: &[Parked]) -> Vec<&str> {
+        list.iter().map(|p| p.path.as_str()).collect()
+    }
+
+    #[test]
+    fn a_file_is_parked_once_and_a_full_list_pushes_nothing_out() {
+        let mut list = vec![];
+        assert_eq!(put(&mut list, r"C:\a\b.txt"), Put::New);
+        assert_eq!(put(&mut list, r"c:\A\B.TXT"), Put::Known);
+        for i in 1..MAX {
+            assert_eq!(put(&mut list, &format!(r"C:\a\{i}.txt")), Put::New);
+        }
+        assert_eq!(put(&mut list, r"C:\a\late.txt"), Put::Full);
+        assert_eq!(put(&mut list, r"C:\a\b.txt"), Put::Known);
+        assert_eq!((list.len(), list[0].path.as_str()), (MAX, r"C:\a\b.txt"));
+    }
+
+    #[test]
+    fn the_saved_list_skips_what_is_no_full_path() {
+        let text = format!("\u{feff}C:\\a\\b.txt\r\n\nb.txt\n\\a\\c.txt\nC:d.txt\nC:\\a\0.txt\nC:\\{}\n\\\\host\\share\\ö.pdf\n", "x".repeat(LONGEST));
+        let list = parse(&text);
+        assert_eq!(paths(&list), [r"C:\a\b.txt", r"\\host\share\ö.pdf"]);
+        assert_eq!(paths(&parse(&serialize(&list))), paths(&list));
+        let many: String = (0..20).map(|i| format!("C:\\a\\{i}\n")).collect();
+        assert_eq!(parse(&many).len(), MAX);
+    }
+
+    #[test]
+    fn a_file_on_the_clipboard_is_a_wide_drop_block() {
+        let b = drop_block(r"C:\ä");
+        assert_eq!(&b[..20], [20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+        let wide: Vec<u16> = b[20..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        assert_eq!(wide, "C:\\ä\0\0".encode_utf16().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_long_name_keeps_its_ending() {
+        assert_eq!(name(r"C:\a\b.txt"), "b.txt");
+        assert_eq!(name("C:\\a\\"), "a");
+        assert_eq!(&"report.pdf"[ending("report.pdf")..], ".pdf");
+        assert_eq!((ending(".gitignore"), ending("folder"), ending("v1. the long rest")), (10, 6, 17));
+    }
+
+    #[test]
+    fn file_rows_and_their_x_sit_under_the_volume_rows_and_apart() {
+        let (w, bh) = (sc(EXPANDED.0 as i32), sc(EXPANDED.1 as i32));
+        let top = bh + sc(mixer::BLOCK_H as i32);
+        let h = sc((EXPANDED.1 + mixer::BLOCK_H + mixer::ROWS_H + ROWS_H) as i32);
+        let rows = slots(w, top, h, 4, MAX);
+        assert_eq!(rows.len(), 2 * MAX);
+        let volume = mixer::slots(w, top, h, 4);
+        assert!(rows.iter().all(|(r, _)| r.left >= 0 && r.right <= w && r.top >= volume[3].0.bottom && r.bottom <= h && r.left < r.right));
+        for (i, (a, _)) in rows.iter().enumerate() {
+            for (c, _) in &rows[i + 1..] {
+                assert!(a.right <= c.left || c.right <= a.left || a.bottom <= c.top || c.bottom <= a.top);
+            }
+        }
+    }
+}
