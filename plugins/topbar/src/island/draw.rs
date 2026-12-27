@@ -276,6 +276,17 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         *p = a << 24 | r << 16 | g << 8 | b;
     }
 
+    beat::over(px, w, h, radius, gap);
+    show(hwnd, screen, dc, w, h, gap);
+    ST.with_borrow_mut(|s| s.shown = true);
+    SelectObject(dc, old);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+    ReleaseDC(null_mut(), screen);
+}
+
+/// Hands the frame in `dc` to the island's layered window on every screen it is on.
+pub(super) unsafe fn show(hwnd: HWND, screen: HDC, dc: HDC, w: i32, h: i32, gap: i32) {
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
     let (size, src) = (SIZE { cx: w, cy: h }, POINT { x: 0, y: 0 });
     screens::each(hwnd, |surface, area| {
@@ -285,9 +296,4 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             SetWindowPos(surface, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
     });
-    ST.with_borrow_mut(|s| s.shown = true);
-    SelectObject(dc, old);
-    DeleteObject(bmp);
-    DeleteDC(dc);
-    ReleaseDC(null_mut(), screen);
 }

@@ -34,6 +34,13 @@ pub(super) fn tint(strength: u8, light: bool) -> Option<Color> {
     Some(Color::rgba(r, g, b, strength as f32 / 100.0))
 }
 
+/// The same hue, stronger, as 0x00RRGGBB (the island's glow to the music); white without one.
+pub(crate) fn bright(strength: u8) -> u32 {
+    let Some((h, s)) = get().filter(|_| strength > 0) else { return 0xFF_FFFF };
+    let [r, g, b] = hsl(h, s.max(0.8), 0.65).map(|v| (v * 255.0).round() as u32);
+    r << 16 | g << 8 | b
+}
+
 /// Hue in degrees, saturation and lightness 0..1, as red, green and blue 0..1.
 fn hsl(h: f32, s: f32, l: f32) -> [f32; 3] {
     let a = s * l.min(1.0 - l);

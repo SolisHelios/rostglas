@@ -146,6 +146,8 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 FRAME_MS * 2 // the pointer rests on the edge, or the volume is about to change
             } else if moving {
                 50 // only the equalizer moves
+            } else if beat::on() {
+                beat::BEAT_MS // the rim glows to the music
             } else if hover || asking {
                 FRAME_MS * 4 // watching the pointer over the buttons
             } else {

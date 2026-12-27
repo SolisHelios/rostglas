@@ -173,7 +173,9 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         }
         (s.hwnd, animating, draw, size == Size::Hud)
     });
-    let alpha = ST.with_borrow(|s| s.alpha);
+    let (alpha, tall) = ST.with_borrow(|s| (s.alpha, s.h > NUB.1 + 1.0));
+    // the rim glows to the music while the island is there to show it (not on the line at rest)
+    let glow = beat::tick(playing && tall && alpha > 0.0 && crate::opt(Opt::NoIslandBeat) == 0 && winrust_common::motion::enabled());
     if alpha <= 0.0 {
         if ST.with_borrow(|s| s.shown) {
             screens::hide(hwnd);
@@ -183,6 +185,8 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
     }
     if draw {
         render(hwnd, m.as_ref(), alert);
+    } else if glow {
+        beat::redraw(hwnd);
     }
     moving
 }

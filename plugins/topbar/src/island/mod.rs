@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState};
 
 mod bar_critter;
+mod beat;
 mod card;
 mod critter;
 mod draw;
