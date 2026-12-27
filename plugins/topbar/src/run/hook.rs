@@ -16,6 +16,10 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             WIN_ALONE.store(false, Relaxed); // Win+something: letting Win go must not open Start
             return 1;
         }
+        // Ctrl+V and Ctrl+C with the pointer on the open island are its own; before the injected check, so they can be tested
+        if [b'C', b'V'].iter().any(|&c| k.vkCode == u32::from(c)) && island::clip_key(k.vkCode, down0, held_mods(k)) {
+            return 1;
+        }
         if k.vkCode == VK_F1 as u32 {
             let modified = [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN].iter().any(|&v| GetAsyncKeyState(v as i32) < 0);
             if suppress_help(w == WM_KEYDOWN as usize, modified, HELP_ENABLED.load(Relaxed), BLOCK_F1.load(Relaxed)) {

@@ -130,7 +130,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             });
             set_through(h, !open);
             mixer::tick(t);
-            files::tick();
+            files::tick(open && !asking && hit.is_some(), hot);
             privacy::tick(t);
             if ST.with_borrow(|s| t.saturating_sub(s.last_watch) >= 80) {
                 ST.with_borrow_mut(|s| s.last_watch = t);
@@ -200,7 +200,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             0
         }
         WM_FILES => {
-            files::take();
+            files::message(h, wp);
             0
         }
         WM_MOUSEMOVE | WM_LBUTTONUP | WM_CAPTURECHANGED | WM_MOUSEWHEEL if mixer::mouse(h, msg, wp, lp) => 0,

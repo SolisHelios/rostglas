@@ -36,6 +36,7 @@ mod wnd;
 use draw::*;
 pub(crate) use bar_critter::{critter_bar, critter_click, critter_slot, critter_tick};
 pub(crate) use feed::{keys, note, remind, update};
+pub(crate) use files::clip_key;
 use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
 use layout::*;
@@ -72,7 +73,7 @@ const WM_KEYS: u32 = WM_APP + 42; // from the keyboard hook: wp 0 = a volume key
 const WM_LOCK_STATE: u32 = WM_APP + 43; // wp is the key, lp is the new toggle state
 const WM_AGENT: u32 = WM_APP + 44; // Claude Code said something (agent::pipe)
 const WM_MIXER: u32 = WM_APP + 45; // the sound sessions have been read
-const WM_FILES: u32 = WM_APP + 46; // the parked files' originals have been looked for
+const WM_FILES: u32 = WM_APP + 46; // files.rs: a worker answers, or the keyboard hook asks for a paste or a copy
 
 // sizes in logical px (width, height)
 const NUB: (f32, f32) = (36.0, 4.0); // at rest

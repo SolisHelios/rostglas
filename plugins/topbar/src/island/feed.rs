@@ -6,6 +6,7 @@ use super::*;
 pub(crate) unsafe fn update() {
     if !on() {
         ST.with_borrow_mut(|s| (s.pinned, s.hover) = (false, false));
+        files::tick(false, None); // at once: the keys are nobody's but the programs' now
         agent::CAN_SHOW.store(false, Relaxed);
     } else if agent::hooks::installed() {
         agent::pipe::serve(card::changed);

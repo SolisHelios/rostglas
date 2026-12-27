@@ -1,13 +1,17 @@
 //! topbar: files parked in the island. Only their paths are kept, never a file is touched: one per line in
 //! `%APPDATA%\topbar-island-files.txt`. Dropped on the island; a click on a row puts the file on the clipboard,
-//! its x forgets it. A closed pill names how many there are.
+//! its x forgets it. A closed pill names how many there are. With the pointer on the open island Ctrl+V parks the files
+//! on the clipboard and Ctrl+C over a row is the click (files/clip.rs).
 
 use super::*;
 use std::io::Read;
 
+mod clip;
+pub(crate) use clip::clip_key;
+pub(super) use clip::{copy, message};
+
 const MAX: usize = 5;
 const LONGEST: usize = 1024; // bytes of a path
-const CF_HDROP: u32 = 15;
 pub(super) const ROWS_H: f32 = MAX as f32 * mixer::ROW_H;
 pub(super) const ROOM: f32 = 28.0; // the pill at rest is this much wider for the number, logical px
 
@@ -31,7 +35,7 @@ thread_local! {
     static BEGAN_ON: Cell<Option<bool>> = const { Cell::new(None) }; // the button is down: did it go down on the island
     static SHOWN: Cell<usize> = const { Cell::new(0) }; // the number on the island as it is now
 }
-static MISSING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static MISSING: Mutex<Option<Vec<String>>> = Mutex::new(None); // the looker's answer
 static LOOKING: AtomicBool = AtomicBool::new(false);
 
 fn file() -> std::path::PathBuf {
@@ -93,19 +97,29 @@ pub(super) unsafe fn accept(h: HWND) {
 pub(super) unsafe fn dropped(hd: HDROP) {
     let paths = crate::pins::dropped_files(hd);
     DragFinish(hd);
+    park(&paths);
+}
+
+/// Paths into the list, from a drop or a paste. Nothing usable among them: nothing happens.
+fn park(paths: &[String]) {
     if agent::lock().card.is_some() {
         return; // it asks: the card is all there is
     }
-    let full = LIST.with_borrow_mut(|l| {
-        let (before, mut full) = (l.len(), false);
-        for p in &paths {
-            full |= put(l, p) == Put::Full;
+    let (usable, full) = LIST.with_borrow_mut(|l| {
+        let (before, mut usable, mut full) = (l.len(), false, false);
+        for p in paths {
+            let put = put(l, p);
+            usable |= put != Put::Bad;
+            full |= put == Put::Full;
         }
         if l.len() != before {
             save(l);
         }
-        full
+        (usable, full)
     });
+    if !usable {
+        return;
+    }
     if full {
         say(t!("Полка заполнена", "Shelf full", ar: "الرف ممتلئ", tw: "暫存區已滿", zh: "暂存区已满", ja: "置き場がいっぱいです", pt: "Prateleira cheia", cs: "Odkladiště je plné", es: "Bandeja llena", de: "Ablage voll", fr: "Étagère pleine", tr: "Raf dolu", ko: "보관함이 가득 찼습니다", uk: "Полиця заповнена"));
     }
@@ -206,24 +220,6 @@ fn say(what: &str) {
     ST.with_borrow_mut(|s| s.flash(G_FILE, what.to_string(), -1, 2400));
 }
 
-/// The CF_HDROP block of one file: a DROPFILES header (20 bytes, wide), the path, and two zeros.
-fn drop_block(path: &str) -> Vec<u8> {
-    let mut b = Vec::new();
-    for word in [20u32, 0, 0, 0, 1] {
-        b.extend(word.to_le_bytes()); // pFiles, pt.x, pt.y, fNC, fWide
-    }
-    b.extend(path.encode_utf16().chain([0, 0]).flat_map(u16::to_le_bytes));
-    b
-}
-
-/// A click on a row: the file goes to the clipboard, Ctrl+V in Explorer then copies it.
-pub(super) unsafe fn copy(h: HWND, i: usize) {
-    let Some(path) = LIST.with_borrow(|l| l.get(i).filter(|p| !p.gone).map(|p| p.path.clone())) else { return };
-    if crate::hist::set_bytes(h, CF_HDROP, &drop_block(&path)) {
-        say(t!("Скопировано", "Copied", ar: "تم النسخ", tw: "已複製", zh: "已复制", ja: "コピーしました", pt: "Copiado", cs: "Zkopírováno", es: "Copiado", de: "Kopiert", fr: "Copié", tr: "Kopyalandı", ko: "복사됨", uk: "Скопійовано"));
-    }
-}
-
 /// The x of a row: the entry goes, the file stays.
 pub(super) fn remove(i: usize) {
     LIST.with_borrow_mut(|l| {
@@ -242,26 +238,33 @@ fn gone(path: &str) -> bool {
         && !(path.get(1..2) == Some(":") && winrust_common::reg::subkeys(r"HKCU\Network").iter().any(|d| d.eq_ignore_ascii_case(&path[..1])))
 }
 
-/// From the island's timer: each time it opens, a worker looks which originals are still there (a network drive can
-/// take seconds to say so).
-pub(super) fn tick() {
+/// From the island's timer (and when it is switched off): `on_it`, the pointer is really on it, not only pinned open;
+/// `hot` is the button under it. Leaves the keyboard hook what it may take. Each time it opens, a worker looks which
+/// originals are still there (a network drive can take seconds to say so).
+pub(super) fn tick(on_it: bool, hot: Option<Btn>) {
     let open = ST.with_borrow(|s| s.hover || s.pinned);
+    let row = match hot {
+        Some(Btn::File(i) | Btn::Unfile(i)) => LIST.with_borrow(|l| l.get(i).filter(|p| !p.gone).map(|_| i)),
+        _ => None,
+    };
+    clip::leave(open && on_it, row);
     if ASKED.replace(open) || !open {
         return;
     }
     let paths: Vec<String> = LIST.with_borrow(|l| l.iter().map(|p| p.path.clone()).collect());
     crate::shared::spawn_one(&LOOKING, move || {
         let missing = paths.into_iter().filter(|p| gone(p)).collect::<Vec<_>>();
-        *MISSING.lock().unwrap() = missing;
+        *MISSING.lock().unwrap() = Some(missing);
         unsafe { PostMessageW(HWND_ISL.load(Relaxed) as HWND, WM_FILES, 0, 0) };
     });
 }
 
-/// The worker's answer has come.
-pub(super) fn take() {
-    let missing = std::mem::take(&mut *MISSING.lock().unwrap());
-    LIST.with_borrow_mut(|l| l.iter_mut().for_each(|p| p.gone = missing.contains(&p.path)));
-    ST.with_borrow_mut(|s| s.dirty = true);
+/// A worker's answer has come.
+fn take() {
+    if let Some(missing) = MISSING.lock().unwrap().take() {
+        LIST.with_borrow_mut(|l| l.iter_mut().for_each(|p| p.gone = missing.contains(&p.path)));
+        ST.with_borrow_mut(|s| s.dirty = true);
+    }
 }
 
 #[cfg(test)]
@@ -302,14 +305,6 @@ mod tests {
         assert_eq!(paths(&parse(&serialize(&list))), paths(&list));
         let many: String = (0..20).map(|i| format!("C:\\a\\{i}\n")).collect();
         assert_eq!(parse(&many).len(), MAX);
-    }
-
-    #[test]
-    fn a_file_on_the_clipboard_is_a_wide_drop_block() {
-        let b = drop_block(r"C:\ä");
-        assert_eq!(&b[..20], [20u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
-        let wide: Vec<u16> = b[20..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-        assert_eq!(wide, "C:\\ä\0\0".encode_utf16().collect::<Vec<_>>());
     }
 
     #[test]
