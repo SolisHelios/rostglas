@@ -198,8 +198,9 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         }
     } else if h > scaled(16) {
         // the camera / microphone dot sits at the right end: the rest lays out in the pill without its room
-        let dot = privacy::shown();
-        let room = if dot.is_some() { privacy::ROOM } else { 0.0 };
+        // the number of parked files stands left of it, in room of its own
+        let (dot, parked) = (privacy::shown(), files::shown());
+        let room = if dot.is_some() { privacy::ROOM } else { 0.0 } + if parked > 0 { files::ROOM } else { 0.0 };
         let (lw, full, w) = (lw - room, w, w - sc(room as i32));
         if let Some((glyph, line1, level)) = hud {
             // a change: its icon, then a level or a line of text
@@ -254,6 +255,9 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         } else {
             SelectObject(dc, fonts.semi);
             text(dc, &time, RECT { left: 0, top: top_pad, right: w, bottom: h }, white, DT_CENTER);
+        }
+        if parked > 0 {
+            files::badge(dc, w - sc(8), mid, parked, &fonts, dim);
         }
         if let Some(dot) = dot {
             privacy::paint(dc, full - sc(12), mid, dot);

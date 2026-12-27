@@ -1,6 +1,6 @@
 //! topbar: files parked in the island. Only their paths are kept, never a file is touched: one per line in
 //! `%APPDATA%\topbar-island-files.txt`. Dropped on the island; a click on a row puts the file on the clipboard,
-//! its x forgets it.
+//! its x forgets it. A closed pill names how many there are.
 
 use super::*;
 use std::io::Read;
@@ -9,6 +9,7 @@ const MAX: usize = 5;
 const LONGEST: usize = 1024; // bytes of a path
 const CF_HDROP: u32 = 15;
 pub(super) const ROWS_H: f32 = MAX as f32 * mixer::ROW_H;
+pub(super) const ROOM: f32 = 28.0; // the pill at rest is this much wider for the number, logical px
 
 #[derive(Clone)]
 pub(super) struct Parked {
@@ -28,6 +29,7 @@ thread_local! {
     static LIST: RefCell<Vec<Parked>> = RefCell::new(parse(&read()));
     static ASKED: Cell<bool> = const { Cell::new(false) }; // the originals were looked for since it opened
     static BEGAN_ON: Cell<Option<bool>> = const { Cell::new(None) }; // the button is down: did it go down on the island
+    static SHOWN: Cell<usize> = const { Cell::new(0) }; // the number on the island as it is now
 }
 static MISSING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static LOOKING: AtomicBool = AtomicBool::new(false);
@@ -134,6 +136,26 @@ pub(super) fn count() -> usize {
 
 pub(super) fn rows() -> Vec<Parked> {
     LIST.with_borrow(Clone::clone)
+}
+
+/// The island takes `size` now: says which number it carries. Only the pill at rest has one.
+pub(super) fn place(size: Size) -> usize {
+    let n = if size == Size::Compact { count() } else { 0 };
+    SHOWN.set(n);
+    n
+}
+
+pub(super) fn shown() -> usize {
+    SHOWN.get()
+}
+
+/// The file symbol and the number, from `x` on, centred on `mid`.
+pub(super) unsafe fn badge(dc: HDC, x: i32, mid: i32, n: usize, fonts: &Fonts, ink: u32) {
+    let at = |left: i32, w: i32| RECT { left, top: mid - sc(10), right: left + w, bottom: mid + sc(10) };
+    SelectObject(dc, fonts.glyph);
+    text(dc, G_FILE, at(x, sc(14)), ink, DT_CENTER);
+    SelectObject(dc, fonts.small);
+    text(dc, &n.to_string(), at(x + sc(16), sc(12)), ink, DT_LEFT);
 }
 
 /// The rows that fit whole into `h`, under `above` volume rows which start as `mixer::slots` has them under `top`:
@@ -283,7 +305,7 @@ mod tests {
     #[test]
     fn a_file_on_the_clipboard_is_a_wide_drop_block() {
         let b = drop_block(r"C:\ä");
-        assert_eq!(&b[..20], [20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(&b[..20], [20u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
         let wide: Vec<u16> = b[20..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         assert_eq!(wide, "C:\\ä\0\0".encode_utf16().collect::<Vec<_>>());
     }

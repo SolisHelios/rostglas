@@ -123,6 +123,9 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         if size == Size::Compact && dot.is_some() {
             tw += privacy::ROOM;
         }
+        if files::place(size) > 0 {
+            tw += files::ROOM;
+        }
         if size == Size::Expanded {
             th += mixer::BLOCK_H + (mixer::count() + files::count()) as f32 * mixer::ROW_H;
         }
