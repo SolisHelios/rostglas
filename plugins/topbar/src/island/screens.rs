@@ -15,8 +15,10 @@ pub(super) unsafe fn sync(host: HWND) {
                 continue;
             }
             let h = old.pop().map(|p| p.0).unwrap_or_else(|| {
-                CreateWindowExW(ex, wide(CLASS).as_ptr(), null(), WS_POPUP, 0, 0, 1, 1,
-                    null_mut(), null_mut(), GetModuleHandleW(null()), null())
+                let h = CreateWindowExW(ex, wide(CLASS).as_ptr(), null(), WS_POPUP, 0, 0, 1, 1,
+                    null_mut(), null_mut(), GetModuleHandleW(null()), null());
+                files::accept(h);
+                h
             });
             if !h.is_null() {
                 next.push((h, area));

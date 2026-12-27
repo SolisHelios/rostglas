@@ -75,6 +75,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             // (a click on the open island never gets here as one: it is open already)
             let pressed = GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0;
             let drag = mixer::dragging(pressed);
+            let carried = files::held_over(hit.is_some(), drag.is_some()); // a file, for all we can tell
             let hot = drag.map(Btn::App).or_else(|| over.filter(|_| was_open || asking).and_then(|(x, y)| button_at(x, y)).map(|(_, b)| b));
             let over = over.or(drag.map(|_| (-1, -1))); // a slider held beside the island keeps it open
             let mut pt: POINT = zeroed();
@@ -99,7 +100,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                         if s.pt != (pt.x, pt.y) {
                             (s.pt, s.moved) = ((pt.x, pt.y), t);
                         }
-                        if pressed && !s.hover && !s.pinned {
+                        if pressed && !carried && !s.hover && !s.pinned {
                             s.block = true; // that click was for the tab or title bar under the line: not until the pointer has left
                         }
                     }
@@ -115,9 +116,10 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     s.pinned = false;
                 }
                 let hover = if s.hover {
-                    !s.block && stays_open(over.is_some(), quiet, false)
+                    !s.block && (t < s.keep || stays_open(over.is_some(), quiet, false))
                 } else {
-                    over.is_some() && !s.block && !pressed && t.saturating_sub(s.enter) >= dwell_ms()
+                    let wait = if carried { CARRY_MS } else { dwell_ms() };
+                    over.is_some() && !s.block && (carried || !pressed) && t.saturating_sub(s.enter) >= wait
                 };
                 let c = s.hover != hover || s.hot != hot;
                 (s.hover, s.hot) = (hover, hot);
@@ -191,6 +193,10 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
         }
         WM_MIXER => {
             mixer::take(h);
+            0
+        }
+        WM_DROPFILES => {
+            files::dropped(wp as HDROP);
             0
         }
         WM_FILES => {

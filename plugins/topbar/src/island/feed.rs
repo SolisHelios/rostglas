@@ -23,6 +23,7 @@ pub(crate) unsafe fn update() {
         if h.is_null() {
             return;
         }
+        files::accept(h);
         let start = if winrust_common::motion::enabled() {
             (NUB.0 * 0.5, 2.0) // grows in from a dot
         } else {

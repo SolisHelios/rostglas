@@ -64,6 +64,7 @@ fn speed() -> f32 {
 fn stats() -> bool {
     crate::opt(Opt::IslandStats) != 0
 }
+const CARRY_MS: u64 = 400; // something held over the island opens it after this long (files::held_over)
 const GRACE_MS: u64 = 150; // and may leave an open island this long without closing it: with the way back, half a second in all
 const PIN_MS: u64 = 10_000; // a click keeps it open this long after the pointer last moved on it, or left
 const WM_MEDIA: u32 = WM_APP + 41; // a media event came in: show it now
@@ -195,6 +196,7 @@ struct State {
     bright: Option<i32>,
     last_bright: u64,
     out_until: u64, // a screenshot is being taken: stay hidden until this tick
+    keep: u64,      // something was just dropped on it: it stays open until this tick
 }
 
 thread_local! {
@@ -202,7 +204,7 @@ thread_local! {
         hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
         hot: None, hud: None, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
         last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,
-        last_bright: 0, out_until: 0,
+        last_bright: 0, out_until: 0, keep: 0,
     }) };
 }
 thread_local! {

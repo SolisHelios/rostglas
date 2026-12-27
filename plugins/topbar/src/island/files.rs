@@ -1,5 +1,6 @@
 //! topbar: files parked in the island. Only their paths are kept, never a file is touched: one per line in
-//! `%APPDATA%\topbar-island-files.txt`. A click on a row puts the file on the clipboard, its x forgets it.
+//! `%APPDATA%\topbar-island-files.txt`. Dropped on the island; a click on a row puts the file on the clipboard,
+//! its x forgets it.
 
 use super::*;
 use std::io::Read;
@@ -26,6 +27,7 @@ enum Put {
 thread_local! {
     static LIST: RefCell<Vec<Parked>> = RefCell::new(parse(&read()));
     static ASKED: Cell<bool> = const { Cell::new(false) }; // the originals were looked for since it opened
+    static BEGAN_ON: Cell<Option<bool>> = const { Cell::new(None) }; // the button is down: did it go down on the island
 }
 static MISSING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static LOOKING: AtomicBool = AtomicBool::new(false);
@@ -74,6 +76,56 @@ fn serialize(list: &[Parked]) -> String {
 
 fn save(list: &[Parked]) {
     let _ = winrust_common::style::write_atomic_bytes(&file(), serialize(list).as_bytes());
+}
+
+/// Files dropped on `h` arrive as WM_DROPFILES: the elevated bar never hears an OLE drag of an ordinary program, and
+/// this message only once it is let through the integrity filter (as drop_target::install does for the bar).
+pub(super) unsafe fn accept(h: HWND) {
+    DragAcceptFiles(h, 1);
+    for msg in [WM_DROPFILES, 0x49 /* WM_COPYGLOBALDATA */] {
+        ChangeWindowMessageFilterEx(h, msg, MSGFLT_ALLOW, null_mut());
+    }
+}
+
+/// Something was dropped on the island.
+pub(super) unsafe fn dropped(hd: HDROP) {
+    let paths = crate::pins::dropped_files(hd);
+    DragFinish(hd);
+    if agent::lock().card.is_some() {
+        return; // it asks: the card is all there is
+    }
+    let full = LIST.with_borrow_mut(|l| {
+        let (before, mut full) = (l.len(), false);
+        for p in &paths {
+            full |= put(l, p) == Put::Full;
+        }
+        if l.len() != before {
+            save(l);
+        }
+        full
+    });
+    if full {
+        say(t!("Полка заполнена", "Shelf full", ar: "الرف ممتلئ", tw: "暫存區已滿", zh: "暂存区已满", ja: "置き場がいっぱいです", pt: "Prateleira cheia", cs: "Odkladiště je plné", es: "Bandeja llena", de: "Ablage voll", fr: "Étagère pleine", tr: "Raf dolu", ko: "보관함이 가득 찼습니다", uk: "Полиця заповнена"));
+    }
+    // long enough to see the new row, also when the pointer goes right on
+    ST.with_borrow_mut(|s| (s.keep, s.dirty) = (now() + 1500, true));
+}
+
+/// Is something on its way onto the island? An elevated window hears of a drag only at the drop, so it is told from
+/// the mouse: the button went down somewhere else, no slider is held and no window is being moved (one dragged to the
+/// screen's top edge must find the island as click-through as ever).
+fn carried(down: bool, began_on: bool, slider: bool, moving: bool) -> bool {
+    down && !began_on && !slider && !moving
+}
+
+/// `carried`, asked of Windows at each tick. `on_it`: the pointer is in the island's zone.
+pub(super) unsafe fn held_over(on_it: bool, slider: bool) -> bool {
+    // the primary button, whichever side the user made it
+    let key = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+    let down = GetAsyncKeyState(key as i32) < 0;
+    let began_on = down.then(|| BEGAN_ON.get().unwrap_or(on_it));
+    BEGAN_ON.set(began_on);
+    on_it && down && carried(down, began_on == Some(true), slider, crate::snapview::moving(GetForegroundWindow()))
 }
 
 pub(super) fn count() -> usize {
@@ -194,6 +246,15 @@ mod tests {
 
     fn paths(list: &[Parked]) -> Vec<&str> {
         list.iter().map(|p| p.path.as_str()).collect()
+    }
+
+    #[test]
+    fn only_something_held_from_elsewhere_opens_the_island() {
+        assert!(carried(true, false, false, false));
+        assert!(!carried(false, false, false, false)); // no button down
+        assert!(!carried(true, true, false, false)); // a press on the island or on what lies under it
+        assert!(!carried(true, false, true, false)); // a volume slider
+        assert!(!carried(true, false, false, true)); // a window on its way to the top edge
     }
 
     #[test]
