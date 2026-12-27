@@ -232,6 +232,8 @@ pub(super) fn remove(i: usize) {
             save(l);
         }
     });
+    // the island gets shorter under the pointer: time to go on to the next x
+    ST.with_borrow_mut(|s| s.keep = now() + 1500);
 }
 
 /// The original is not there. A drive letter the user mapped does not exist for the elevated bar: that says nothing.
