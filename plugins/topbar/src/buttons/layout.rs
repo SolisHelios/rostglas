@@ -127,6 +127,10 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         if cw > 0 && x >= cx && x < cx + cw {
             return CRITTER;
         }
+        let (mx, mw) = island::music_slot();
+        if mw > 0 && x >= mx && x < mx + mw {
+            return island::MUSIC;
+        }
         let bx = mac::bell_x(&l);
         if mac::bell_w() > 0 && x >= bx && x < bx + mac::bell_w() {
             return BELL;

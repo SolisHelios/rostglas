@@ -90,6 +90,28 @@ pub(super) unsafe fn windows_mark(dc: HDC, cx: f32, cy: f32, s: f32, c: u32, a: 
     GdipDeleteGraphics(g);
 }
 
+/// Music: two bars (pause) while it plays, else the play triangle.
+pub(super) unsafe fn play_mark(dc: HDC, cx: f32, cy: f32, s: f32, c: u32, a: f32, playing: bool) {
+    let (w, h) = (s * 0.22, s * 0.78);
+    if playing {
+        for x in [cx - w * 1.5, cx + w * 0.5] {
+            fill_round(dc, x, cy - h / 2.0, w, h, w * 0.3, c, a);
+        }
+        return;
+    }
+    let g = canvas(dc);
+    if g.is_null() {
+        return;
+    }
+    let p = |x: f32, y: f32| windows_sys::Win32::Graphics::GdiPlus::PointF { X: x, Y: y };
+    let pts = [p(cx - s * 0.26, cy - h / 2.0), p(cx + s * 0.4, cy), p(cx - s * 0.26, cy + h / 2.0)];
+    let mut br: *mut GpSolidFill = null_mut();
+    GdipCreateSolidFill(argb(c, a), &mut br);
+    windows_sys::Win32::Graphics::GdiPlus::GdipFillPolygon(g, br as *mut GpBrush, pts.as_ptr(), 3, FillModeAlternate);
+    GdipDeleteBrush(br as *mut GpBrush);
+    GdipDeleteGraphics(g);
+}
+
 /// A magnifier, drawn (the icon font is sized by the icon setting, a drawn one stays crisp at any size).
 pub(super) unsafe fn magnifier(dc: HDC, cx: f32, cy: f32, s: f32, c: u32, a: f32) {
     let g = canvas(dc);

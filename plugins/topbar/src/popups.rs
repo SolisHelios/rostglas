@@ -93,7 +93,7 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
                 }).unwrap_or_default()),
             }
         }
-        _ => if h == CRITTER { "Claude Code".into() } else { String::new() },
+        _ => if h == CRITTER { "Claude Code".into() } else if h == island::MUSIC { island::music_tip() } else { String::new() },
     }
 }
 

@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState};
 
 mod bar_critter;
+mod bar_music;
 mod beat;
 mod card;
 mod critter;
@@ -36,6 +37,7 @@ mod wnd;
 
 use draw::*;
 pub(crate) use bar_critter::{critter_bar, critter_click, critter_slot, critter_tick};
+pub(crate) use bar_music::{music_click, music_playing, music_slot, music_tick, music_tip, MUSIC};
 pub(crate) use feed::{keys, note, remind, update};
 pub(crate) use files::clip_key;
 use feed::{covered, poll_media, vol_glyph};

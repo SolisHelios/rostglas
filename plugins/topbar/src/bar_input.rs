@@ -5,6 +5,7 @@ use super::*;
 
 thread_local! {
     static WHEEL_REST: Cell<(i32, i32)> = const { Cell::new((NONE, 0)) }; // see wheel_steps
+    static SKIPPED: Cell<u64> = const { Cell::new(0) }; // see music_skip
 }
 
 /// Whole notches (up is positive) a wheel message completes. A touchpad or a free-spinning wheel sends many messages of less
@@ -25,6 +26,16 @@ pub(super) fn wheel_notches(target: i32, wp: WPARAM) -> i32 {
     let steps = wheel_steps(&mut rest, target, (wp >> 16) as i16 as i32);
     WHEEL_REST.set(rest);
     steps
+}
+
+/// The wheel on the music button, after `wheel_steps`: down is the next track (quick::media 2), up the previous one (0),
+/// at most one skip per 400 ms.
+fn music_skip(last: &Cell<u64>, steps: i32, now: u64) -> Option<u8> {
+    if steps == 0 || now.saturating_sub(last.get()) < 400 {
+        return None;
+    }
+    last.set(now);
+    Some(if steps < 0 { 2 } else { 0 })
 }
 
 /// How long the pointer rests on a button, in ms: until its previews or its tip, and in the Mac dock, where that is the
@@ -97,6 +108,15 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
         }
         // the wheel on the Task View button goes through the virtual desktops (#367), with Explorer's own shortcuts
         WM_MOUSEWHEEL => {
+            // on the music button it skips tracks, and nothing else
+            if HOT.get() == island::MUSIC {
+                let steps = wheel_notches(island::MUSIC, wp);
+                if let Some(cmd) = SKIPPED.with(|last| music_skip(last, steps, GetTickCount64())) {
+                    hide_tip(hwnd); // it names the track that goes
+                    quick::media(cmd);
+                }
+                return;
+            }
             let desktops = HOT.get() == TASKVIEW && !find_other("Shell_TrayWnd").is_null();
             // on an app's button it works the app's window (#1927), when chosen; a pin that is not running has none
             let wins = if HOT.get() > 0 && opt(Opt::WheelWindow) != 0 { BTNS.with_borrow(|b| b.get(HOT.get() as usize).map(|b| b.wins.clone())).unwrap_or_default() } else { Vec::new() };
@@ -211,5 +231,14 @@ mod wheel_tests {
         assert_eq!(steps(&[(NONE, 100), (NONE, -120)]), -1); // turned back
         assert_eq!(steps(&[(NONE, 100), (TASKVIEW, 100)]), 0); // over to the Task View button
         assert_eq!(steps(&[(1, 100), (2, 100), (2, 20)]), 1); // from one app's button to the next
+    }
+
+    #[test]
+    fn the_music_wheel_skips_at_most_once_in_400_ms() {
+        let last = std::cell::Cell::new(0);
+        assert_eq!(super::music_skip(&last, 0, 1000), None); // not a whole notch yet
+        assert_eq!(super::music_skip(&last, -1, 1000), Some(2)); // down: next
+        assert_eq!(super::music_skip(&last, -3, 1399), None);
+        assert_eq!(super::music_skip(&last, 2, 1400), Some(0)); // up: previous
     }
 }
