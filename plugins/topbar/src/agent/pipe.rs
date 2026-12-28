@@ -45,12 +45,19 @@ pub(crate) fn hook() {
     }
     let Ok(mut value) = serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')) else { return };
     let asks = value.get("hook_event_name").and_then(|v| v.as_str()) == Some("PermissionRequest");
-    if let (Some(map), Some(window)) = (value.as_object_mut(), console_window()) {
+    // an app that runs Claude Code itself, with no console to be seen, names its window in the environment
+    let window = named_window(std::env::var("TOPBAR_AGENT_WINDOW").ok().as_deref()).or_else(console_window);
+    if let (Some(map), Some(window)) = (value.as_object_mut(), window) {
         map.insert("console_window".into(), window.into());
     }
     if let Some(out) = send(&(value.to_string() + "\n"), asks).and_then(|r| event::decision(&r)) {
         print!("{out}");
     }
+}
+
+/// A window handle written in decimal, other than 0.
+fn named_window(value: Option<&str>) -> Option<isize> {
+    value?.parse().ok().filter(|&w| w != 0)
 }
 
 /// The window of the terminal Claude Code runs in: it starts this exe itself, without a shell, so its console is the
@@ -280,6 +287,12 @@ mod tests {
         assert!(lock().card.is_some());
         super::super::answer("deny", 0);
         assert_eq!(client.join().unwrap().as_deref(), Some("deny"));
+    }
+
+    #[test]
+    fn only_a_real_number_names_a_window() {
+        assert_eq!(named_window(Some("66036")), Some(66036));
+        assert!([None, Some(""), Some("0"), Some("0x10"), Some("window")].into_iter().all(|v| named_window(v).is_none()));
     }
 
     #[test]
