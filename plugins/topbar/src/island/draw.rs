@@ -213,7 +213,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                 match b {
                     Btn::Date | Btn::Source => {} // drawn with their lines above
                     Btn::App(i) => mixer::paint(dc, *r, &apps[*i], hot == Some(*b), fonts.small, [bg, white, dim, accent]),
-                    Btn::File(i) | Btn::Unfile(i) => files::paint(dc, *r, &parked[*i], *b, hot == Some(*b), fonts.small, [bg, white, dim]),
+                    Btn::File(i) | Btn::Phone(i) | Btn::Unfile(i) => files::paint(dc, *r, &parked[*i], *b, hot == Some(*b), fonts.small, [bg, white, dim]),
                     Btn::Program(_) | Btn::Close(_) => ram::paint(dc, *r, *b, hot == Some(*b), fonts.small, [bg, white, dim, accent]),
                     Btn::Ram => {
                         round_fill(dc, *r, if ram::open() { mix(bg, accent, 0.45 + 0.15 * hk) } else { wash(0.11 + 0.11 * hk) }, d);

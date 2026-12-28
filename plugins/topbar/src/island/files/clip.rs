@@ -38,6 +38,7 @@ pub(in crate::island) unsafe fn message(h: HWND, wp: usize) {
         0 => {
             take(); // the looker's
             park(&std::mem::take(&mut *PASTED.lock().unwrap())); // the paste's
+            phone::answer(); // the copy's for the phone
         }
         PASTE => paste(),
         _ => copy(h, wp - ROW),

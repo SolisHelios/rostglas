@@ -109,6 +109,7 @@ const G_OUTPUT: &str = "\u{E7F5}";
 const G_SHOT: &str = "\u{E722}";
 const G_TIMER: &str = "\u{E916}";
 const G_FILE: &str = "\u{E8A5}";
+const G_PHONE: &str = "\u{E8EA}"; // CellPhone
 const G_RAM: &str = "\u{E7BA}"; // the warning sign: memory runs short
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -138,6 +139,7 @@ enum Btn {
     Critter,    // the critter of the open island: to its session's terminal
     File(usize),   // a parked file's row: to the clipboard
     Unfile(usize), // its x
+    Phone(usize),  // its button for the phone
     Ram,           // the list of what holds the most memory
     Program(usize), // a row of that list: nothing to click
     Close(usize),   // its "Close"
