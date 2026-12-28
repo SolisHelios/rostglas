@@ -6,6 +6,20 @@ thread_local! {
     static BOUNCE: RefCell<HashMap<isize, (u64, bool)>> = RefCell::new(HashMap::new()); // button key -> (since, attention)
     static UNDER: Cell<Under> = const { Cell::new((0, false, [0; 4])) };
     static SETTLE: Cell<bool> = const { Cell::new(false) }; // the last tick saw a change: look once more
+    static PULSE: RefCell<HashMap<PulseKey, (Seen, u64)>> = RefCell::new(HashMap::new()); // what a button showed, and since when it glints
+}
+
+/// Button key, its monitor, and whether another monitor's dock draws it: each dock counts only its own windows.
+type PulseKey = (isize, isize, bool);
+/// A button's windows, and how many of them are minimized.
+type Seen = (usize, usize);
+
+const PULSE_MS: u64 = 320;
+
+/// Whether a window was opened, minimized or brought back. A closed one says nothing, and a button seen for the first
+/// time neither: the whole dock would glint at the start.
+fn stirred(was: Option<Seen>, now: Seen) -> bool {
+    was.is_some_and(|was| now.0 > was.0 || (now.0 == was.0 && now.1 != was.1))
 }
 
 /// The window in front, whether it lies under the dock, and where.
@@ -34,6 +48,7 @@ pub(crate) unsafe fn release_unused() {
     corner::corner_destroy();
     BOUNCE.with_borrow_mut(|m| { m.clear(); m.shrink_to_fit(); });
     SEEN.with_borrow_mut(|m| { m.clear(); m.shrink_to_fit(); });
+    PULSE.with_borrow_mut(|m| { m.clear(); m.shrink_to_fit(); });
     UNDER.set((0, false, [0; 4]));
     SETTLE.set(false);
 }
@@ -134,6 +149,37 @@ pub(crate) unsafe fn bounce(key: isize, attention: bool) {
     });
     let bar = BAR.load(Relaxed) as HWND;
     InvalidateRect(bar, null(), 0);
+}
+
+/// 0..1 while the glint runs over the button `key`, else None. Asked at every paint of every button, so that there is
+/// always a "before". With Windows' animation effects off nothing glints.
+pub(super) unsafe fn pulse(key: PulseKey, wins: usize, min: usize) -> Option<f32> {
+    let now = now_ms();
+    let t0 = PULSE.with_borrow_mut(|m| {
+        if m.len() > 512 {
+            m.clear(); // as `appear`: closed windows are never pruned one by one
+        }
+        let was = m.get(&key).copied();
+        let t0 = if stirred(was.map(|w| w.0), (wins, min)) { now } else { was.map_or(0, |w| w.1) };
+        m.insert(key, ((wins, min), t0));
+        t0
+    });
+    let t = now.saturating_sub(t0);
+    if t >= PULSE_MS || !winrust_common::motion::enabled() {
+        return None;
+    }
+    BUSY.set(true);
+    Some(t as f32 / PULSE_MS as f32)
+}
+
+#[test]
+fn a_button_glints_for_a_window_opened_minimized_or_brought_back() {
+    assert!(stirred(Some((1, 0)), (1, 1))); // minimized
+    assert!(stirred(Some((1, 1)), (1, 0))); // brought back
+    assert!(stirred(Some((0, 0)), (1, 0))); // opened
+    assert!(!stirred(Some((2, 1)), (1, 0))); // closed
+    assert!(!stirred(Some((2, 1)), (2, 1))); // nothing
+    assert!(!stirred(None, (3, 1))); // first seen
 }
 
 /// How high the icon of `key` is in its bounce now (0 = resting). `running`: its window is up, the launch bounce ends
