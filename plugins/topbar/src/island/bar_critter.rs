@@ -43,7 +43,7 @@ pub(crate) unsafe fn critter_click() {
 /// Another picture: only the critter's cell is painted again. Its own timer runs only while it moves; the bar's 1 s
 /// tick and every hook event come here too, so at rest nothing is drawn.
 pub(crate) unsafe fn critter_tick() {
-    thread_local! { static SHOWN: Cell<(Act, usize)> = const { Cell::new((Act::At(Mood::Idle), 0)) }; }
+    thread_local! { static SHOWN: Cell<(Act, usize, Option<usize>)> = const { Cell::new((Act::At(Mood::Idle), 0, None)) }; }
     let bar = BAR.load(Relaxed) as HWND;
     let (x, w) = critter_slot();
     let new = critter::pose(now());

@@ -2,7 +2,8 @@
 use super::*;
 use crate::agent::sessions::Mood;
 
-/// 20 x 12 cells: o body, k eye, g check, q question mark, note or z (the text's colour), l laptop, s a spark off its keys.
+/// 20 x 12 cells: o body, k eye, g check, q question mark, note or z (the text's colour), l laptop, s a spark off its keys,
+/// w a sweat drop (laid over a picture, see drops).
 type Art = [&'static str; 12];
 
 const SITS: Art = [
@@ -173,15 +174,35 @@ pub(super) fn pace(act: Act) -> Option<(u64, u32)> {
     winrust_common::motion::enabled().then_some(pace)
 }
 
-pub(super) fn pose(t: u64) -> (Act, usize) {
+/// Asking and done have their own sign, which matters more than the sweat.
+fn sweats(act: Act) -> bool {
+    !matches!(act, Act::At(Mood::Asking | Mood::Done))
+}
+
+/// Two sweat drops beside the head as (column, row), a row lower in the second picture (`step` 1). Only on empty cells,
+/// so notes and z stay readable.
+pub(super) fn drops(act: Act, frame: usize, step: usize) -> Vec<(usize, usize)> {
+    if !sweats(act) {
+        return Vec::new();
+    }
+    let left = if act == Act::At(Mood::Working) { 11 } else { 1 }; // typing, its head is at the left edge: both drops go right of it
+    let art = art(act, frame);
+    let cells = [(left, 1), (left, 2), (14, 2), (14, 3)].into_iter().map(|(x, y)| (x, y + step));
+    cells.filter(|&(x, y)| art[y].as_bytes()[x] == b'.').collect()
+}
+
+/// The act, its picture, and the drops' one while it sweats.
+pub(super) fn pose(t: u64) -> (Act, usize, Option<usize>) {
     let music = crate::quick::MEDIA.lock().ok().is_some_and(|m| m.as_ref().is_some_and(|m| m.playing));
     let act = act(crate::agent::mood(t), music, crate::agent::quiet(t));
-    (act, pace(act).map_or(0, |(frames, ms)| (t / u64::from(ms) % frames) as usize))
+    // the drops step once a second, as often as the bar looks at rest; without motion they stand still
+    let sweat = (sweats(act) && super::ram::short()).then(|| if winrust_common::motion::enabled() { (t / 1000 % 2) as usize } else { 0 });
+    (act, pace(act).map_or(0, |(frames, ms)| (t / u64::from(ms) % frames) as usize), sweat)
 }
 
 /// From the island's step: another picture is drawn at once. Only a pinned open island is not drawn anyway.
 pub(super) fn tick(t: u64) {
-    thread_local! { static LAST: Cell<(Act, usize)> = const { Cell::new((Act::At(Mood::Idle), 0)) }; }
+    thread_local! { static LAST: Cell<(Act, usize, Option<usize>)> = const { Cell::new((Act::At(Mood::Idle), 0, None)) }; }
     let new = pose(t);
     if LAST.replace(new) != new {
         ST.with_borrow_mut(|s| s.dirty |= s.pinned);
@@ -216,22 +237,24 @@ pub(super) unsafe fn block(dc: HDC, r: RECT, font: HFONT, dim: u32, ink: u32) {
 
 /// 20 x 12 cells of `d` px, the left edge at `x`, centred on `mid`; `ink` is the text's colour.
 pub(super) unsafe fn paint(dc: HDC, x: i32, mid: i32, d: i32, ink: u32) {
-    let (act, frame) = pose(now());
+    let (act, frame, sweat) = pose(now());
     let brush = GetStockObject(DC_BRUSH);
-    for (row, line) in art(act, frame).iter().enumerate() {
-        for (col, part) in line.bytes().enumerate() {
-            let color = match part {
-                b'o' => rgb(217, 119, 87),
-                b'k' => rgb(40, 24, 18),
-                b'g' => rgb(48, 209, 88),
-                b'q' => ink,
-                b'l' => rgb(174, 174, 178),
-                b's' => rgb(255, 214, 10),
-                _ => continue,
-            };
-            let (left, top) = (x + col as i32 * d, mid - 6 * d + row as i32 * d);
-            SetDCBrushColor(dc, color);
-            FillRect(dc, &RECT { left, top, right: left + d, bottom: top + d }, brush);
-        }
+    let wet = sweat.map_or_else(Vec::new, |step| drops(act, frame, step));
+    let wet = wet.into_iter().map(|(col, row)| (col, row, b'w'));
+    let cells = art(act, frame).iter().enumerate().flat_map(|(row, line)| line.bytes().enumerate().map(move |(col, part)| (col, row, part)));
+    for (col, row, part) in cells.chain(wet) {
+        let color = match part {
+            b'o' => rgb(217, 119, 87),
+            b'k' => rgb(40, 24, 18),
+            b'g' => rgb(48, 209, 88),
+            b'q' => ink,
+            b'l' => rgb(174, 174, 178),
+            b's' => rgb(255, 214, 10),
+            b'w' => rgb(90, 200, 250), // sweat
+            _ => continue,
+        };
+        let (left, top) = (x + col as i32 * d, mid - 6 * d + row as i32 * d);
+        SetDCBrushColor(dc, color);
+        FillRect(dc, &RECT { left, top, right: left + d, bottom: top + d }, brush);
     }
 }

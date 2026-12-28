@@ -419,6 +419,19 @@ mod tests {
     }
 
     #[test]
+    fn sweat_drops_take_only_empty_cells_and_give_way_to_asking_and_done() {
+        use crate::agent::sessions::Mood;
+        use super::critter::{Act::{At, Dances, Sleeps}, art, drops};
+        for (act, frame) in [(At(Mood::Idle), 0), (At(Mood::Working), 0), (At(Mood::Working), 1), (At(Mood::Working), 3), (Dances, 0), (Dances, 1), (Sleeps, 0)] {
+            for step in [0, 1] {
+                let wet = drops(act, frame, step);
+                assert!(!wet.is_empty() && wet.iter().all(|&(x, y)| art(act, frame)[y].as_bytes()[x] == b'.'), "{act:?} {frame} {step}");
+            }
+        }
+        assert!(drops(At(Mood::Asking), 0, 0).is_empty() && drops(At(Mood::Done), 0, 1).is_empty());
+    }
+
+    #[test]
     fn the_quota_reads_rounded_and_runs_out_with_its_window() {
         let q = quota::parse(r#"{"five":34.5,"five_reset":2000,"week":12.0,"week_reset":900,"at":820}"#);
         assert_eq!(quota::short(Some(q), 1000), "Claude 35%");

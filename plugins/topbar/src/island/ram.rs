@@ -49,6 +49,11 @@ pub(super) fn open() -> bool {
     OPEN.get()
 }
 
+/// Short of memory for LOW_FOR_MS on end: the critter sweats. Not with the warning off, nothing looks then.
+pub(super) fn short() -> bool {
+    crate::opt(Opt::NoIslandRamWarning) == 0 && SHORT.get().since.is_some_and(|since| now().saturating_sub(since) >= LOW_FOR_MS)
+}
+
 /// The RAM button, and the island closing.
 pub(super) fn toggle() {
     OPEN.set(!OPEN.get());
