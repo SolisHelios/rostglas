@@ -31,7 +31,8 @@ fn closing_takes_two_clicks_on_one_program_within_three_seconds() {
     let mut armed = None;
     assert!(!sure(&mut armed, "a.exe", 1000));
     assert!(!sure(&mut armed, "b.exe", 1100)); // another row only asks
-    assert!(sure(&mut armed, "b.exe", 1200) && armed.is_none());
+    assert!(!sure(&mut armed, "b.exe", 1100 + DOUBLE_MS - 1)); // a double click is one click
+    assert!(sure(&mut armed, "b.exe", 1100 + DOUBLE_MS) && armed.is_none());
     assert!(!sure(&mut armed, "a.exe", 2000));
     assert!(!sure(&mut armed, "a.exe", 2000 + SURE_MS)); // too late: asked anew
 }

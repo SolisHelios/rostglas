@@ -10,6 +10,7 @@ use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORY
 const MAX: usize = 5;
 const EVERY_MS: u64 = 2000;
 const SURE_MS: u64 = 3000;
+const DOUBLE_MS: u64 = 500; // a double click is one click
 const CLOSE_W: i32 = 66; // logical px
 const LOOK_MS: u64 = 5000; // the free memory is looked at this often
 const LOW: u64 = 600 << 20;
@@ -30,7 +31,8 @@ struct Program {
     exe: String, // lower case
     name: String,
     bytes: u64,
-    closable: bool, // it has a window on the taskbar and is not one to keep
+    path: String,   // lower case, of its biggest process: only windows of this very file are closed
+    windows: usize, // on the taskbar, 0 for a program to keep
 }
 
 thread_local! {
@@ -51,7 +53,8 @@ pub(super) fn open() -> bool {
 
 /// Short of memory for LOW_FOR_MS on end: the critter sweats. Not with the warning off, nothing looks then.
 pub(super) fn short() -> bool {
-    crate::opt(Opt::NoIslandRamWarning) == 0 && SHORT.get().since.is_some_and(|since| now().saturating_sub(since) >= LOW_FOR_MS)
+    crate::opt(Opt::NoIslandRamWarning) == 0 && now().saturating_sub(LOOKED.get()) < 2 * LOOK_MS
+        && SHORT.get().since.is_some_and(|since| now().saturating_sub(since) >= LOW_FOR_MS)
 }
 
 /// The RAM button, and the island closing.
@@ -71,7 +74,7 @@ pub(super) fn under(w: i32, top: i32, h: i32) -> Vec<(RECT, Btn)> {
         let apps = mixer::count();
         return mixer::slots(w, top, h, apps).into_iter().chain(files::slots(w, top, h, apps, files::count(), files::phone::ready())).collect();
     }
-    let closable: Vec<bool> = SHOWN.with_borrow(|v| v.iter().map(|p| p.closable).collect());
+    let closable: Vec<bool> = SHOWN.with_borrow(|v| v.iter().map(|p| p.windows > 0).collect());
     slots(w, top, h, &closable)
 }
 
@@ -109,7 +112,7 @@ pub(super) unsafe fn tick(t: u64, free_screen: bool) {
         m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
         if GlobalMemoryStatusEx(&mut m) != 0 {
             let mut short = SHORT.get();
-            if warn(&mut short, m.ullAvailPhys, t, free_screen && !island_open && alerting()) {
+            if warn(&mut short, m.ullAvailPhys, t, free_screen && !island_open && alerting() && agent::lock().card.is_none()) {
                 WARN.set(true);
                 read();
             }
@@ -159,18 +162,18 @@ pub(super) unsafe fn take(h: HWND) {
     }
     let windows = app_windows();
     for p in &mut read {
-        p.closable = may_close(&p.exe) && windows.iter().any(|w| w.1 == p.exe);
+        p.windows = if may_close(&p.exe) { windows.iter().filter(|w| !w.1.is_empty() && w.1 == p.path).count() } else { 0 };
     }
     SHOWN.set(read);
     ST.with_borrow_mut(|s| s.dirty = true);
     SetTimer(h, TIMER, FRAME_MS, None);
 }
 
-/// The windows the taskbar lists, each with its program's exe name (lower case).
+/// The windows the taskbar lists, each with its program's path (lower case).
 unsafe fn app_windows() -> Vec<(HWND, String)> {
     let mut v: Vec<HWND> = Vec::new();
     EnumWindows(Some(crate::apps::collect), &mut v as *mut _ as LPARAM);
-    v.into_iter().map(|w| (w, crate::exe_of(w).rsplit('\\').next().unwrap_or("").to_string())).collect()
+    v.into_iter().map(|w| (w, crate::exe_of(w))).collect()
 }
 
 fn may_close(exe: &str) -> bool {
@@ -179,22 +182,27 @@ fn may_close(exe: &str) -> bool {
 
 /// A click on "Close": the first one asks, the second one asks the program's windows to close.
 pub(super) unsafe fn close(i: usize) {
-    let Some(p) = SHOWN.with_borrow(|v| v.get(i).filter(|p| p.closable).cloned()) else { return };
+    let Some(p) = SHOWN.with_borrow(|v| v.get(i).filter(|p| p.windows > 0).cloned()) else { return };
     if ARMED.with_borrow_mut(|a| sure(a, &p.exe, now())) {
-        for (w, _) in app_windows().into_iter().filter(|w| w.1 == p.exe) {
+        for (w, _) in app_windows().into_iter().filter(|w| w.1 == p.path) {
             PostMessageW(w, WM_CLOSE, 0, 0);
         }
     }
 }
 
-/// True on the second click on the same program within SURE_MS; any other click arms that one.
+/// True on the second click on the same program after DOUBLE_MS and within SURE_MS; a click on another one arms that.
 fn sure(armed: &mut Option<(String, u64)>, exe: &str, now: u64) -> bool {
-    if armed.as_ref().is_some_and(|(e, at)| e == exe && now.saturating_sub(*at) < SURE_MS) {
-        *armed = None;
-        return true;
+    match armed.as_ref().filter(|a| a.0 == exe).map(|a| now.saturating_sub(a.1)) {
+        Some(ms) if ms < DOUBLE_MS => false,
+        Some(ms) if ms < SURE_MS => {
+            *armed = None;
+            true
+        }
+        _ => {
+            *armed = Some((exe.to_string(), now));
+            false
+        }
     }
-    *armed = Some((exe.to_string(), now));
-    false
 }
 
 /// The private working set of every process by PID, bytes: what Task Manager calls memory (as rtaskmgr's sys/usage.rs
@@ -260,9 +268,9 @@ fn group(processes: &[(u32, String)], memory: &HashMap<u32, u64>) -> Vec<(String
 fn top() -> Vec<Program> {
     let memory = private_ws();
     group(&winrust_common::proc::list(), &memory).into_iter().take(MAX).map(|(exe, pid, bytes)| {
-        let name = winrust_common::proc::exe_path(pid)
-            .map_or_else(|| exe.strip_suffix(".exe").unwrap_or(&exe).to_string(), |path| unsafe { crate::mac::app_name(&path) });
-        Program { exe, name, bytes, closable: false }
+        let path = winrust_common::proc::exe_path(pid).unwrap_or_default();
+        let name = if path.is_empty() { exe.strip_suffix(".exe").unwrap_or(&exe).to_string() } else { unsafe { crate::mac::app_name(&path) } };
+        Program { exe, name, bytes, path: path.to_lowercase(), windows: 0 }
     }).collect()
 }
 
@@ -286,7 +294,11 @@ pub(super) unsafe fn paint(dc: HDC, r: RECT, b: Btn, hot: bool, font: HFONT, [bg
         let pill = RECT { top: r.top + sc(2), bottom: r.bottom - sc(2), ..r };
         let fill = if armed { mix(bg, accent, if hot { 0.65 } else { 0.5 }) } else { mix(bg, white, if hot { 0.22 } else { 0.11 }) };
         round_fill(dc, pill, fill, (pill.bottom - pill.top) as f32);
-        let label = if armed {
+        let all; // more than one window would go: say so
+        let label = if armed && p.windows > 1 {
+            all = format!("{} {}?", t!("Все", "All", de: "Alle", es: "Las", fr: "Les", pt: "As", uk: "Усі", pl: "Wszystkie", zh: "全部", tw: "全部", ja: "全部"), p.windows);
+            all.as_str()
+        } else if armed {
             t!("Точно?", "Sure?", de: "Sicher?", es: "¿Seguro?", fr: "Sûr ?", pt: "Certeza?", uk: "Точно?", pl: "Na pewno?", zh: "确定？", tw: "確定？", ja: "本当に？")
         } else {
             t!("Закрыть", "Close", de: "Schließen", es: "Cerrar", fr: "Fermer", pt: "Fechar", uk: "Закрити", pl: "Zamknij", zh: "关闭", tw: "關閉", ja: "閉じる")
@@ -295,7 +307,7 @@ pub(super) unsafe fn paint(dc: HDC, r: RECT, b: Btn, hot: bool, font: HFONT, [bg
         return;
     }
     // the memory stands in one column, with and without a button beside it
-    let end = if p.closable { r.right } else { r.right - sc(CLOSE_W) };
+    let end = if p.windows > 0 { r.right } else { r.right - sc(CLOSE_W) };
     text(dc, &p.name, RECT { left: r.left + sc(6), right: end - sc(62), ..r }, white, DT_LEFT);
     text(dc, &amount(p.bytes, winrust_common::numbers::decimal_comma()), RECT { left: end - sc(60), right: end - sc(6), ..r }, dim, DT_RIGHT);
 }

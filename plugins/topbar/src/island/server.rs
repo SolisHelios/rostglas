@@ -8,6 +8,7 @@ use std::time::Duration;
 
 pub(super) const ROOM: f32 = 12.0; // the pill at rest is this much wider for it, logical px
 const EVERY: Duration = Duration::from_secs(60);
+const SOON: Duration = Duration::from_secs(10); // after a first failure: the PC may just have woken up
 const WAIT: Duration = Duration::from_secs(2);
 const LONGEST: usize = 255; // of the address
 
@@ -71,7 +72,7 @@ fn keep_trying() {
             dot = after(dot, &mut fails, reaches(a));
             *FOUND.lock().unwrap() = Some(dot);
         }
-        std::thread::sleep(EVERY);
+        std::thread::sleep(if fails == 1 { SOON } else { EVERY });
     }
 }
 

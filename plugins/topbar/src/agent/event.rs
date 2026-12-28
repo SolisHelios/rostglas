@@ -38,9 +38,13 @@ pub(crate) fn detail(input: &Value) -> String {
     command.map(str::to_string).into_iter().chain(rest.map(|(k, v)| format!("{k}: {}", plain(v)))).collect::<Vec<_>>().join("\n")
 }
 
-/// Characters that make text read differently from what it is (direction overrides, zero width, other controls).
+/// Characters that make text read differently from what it is (direction overrides, zero width, blanks that are no
+/// space, other controls). U+FE0F only colours the emoji before it and is let through.
 pub(crate) fn deceptive(s: &str) -> bool {
-    s.chars().any(|c| (c.is_control() && !matches!(c, '\n' | '\r' | '\t')) || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}'))
+    s.chars().any(|c| (c.is_control() && !matches!(c, '\n' | '\r' | '\t')) || matches!(c,
+        '\u{a0}' | '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{1680}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}'
+        | '\u{2000}'..='\u{200f}' | '\u{2028}'..='\u{202f}' | '\u{205f}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0e}'
+        | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}'))
 }
 
 /// The answer in the shape Claude Code reads from a PermissionRequest hook.
@@ -76,6 +80,7 @@ mod tests {
     #[test]
     fn hidden_characters_are_noticed() {
         assert!(deceptive("rm \u{202e}txt.exe") && deceptive("a\u{200b}b"));
-        assert!(!deceptive("echo привет\n\t中文"));
+        assert!(["a\u{61c}b", "a\u{ad}b", "a\u{a0}b", "a\u{3164}", "a\u{e0041}"].into_iter().all(deceptive));
+        assert!(!deceptive("echo привет\n\t中文 ⚠\u{fe0f}"));
     }
 }
