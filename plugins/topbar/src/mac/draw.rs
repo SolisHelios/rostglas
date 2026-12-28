@@ -95,8 +95,12 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
                 draw_icon(dc, ic, (cx - s / 2.0).round(), ((h as f32 - s) / 2.0 - sc(1) as f32 - lift).round(), s, tp);
                 progress::paint(dc, (cx - s / 2.0).round() as i32, ((h as f32 - s) / 2.0 - sc(1) as f32 - lift).round() as i32, s as i32, &b.wins, true);
             }
+            let minimized = b.wins.iter().filter(|&&w| IsIconic(w) != 0).count();
+            if let Some(t) = pulse((key, b.mon, second::lent()), b.wins.len(), minimized) {
+                glint(dc, tile(x, l.bw), sc(9), t);
+            }
             if !b.wins.is_empty() && i18n::style::glass_cfg().dots {
-                let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
+                let min = minimized == b.wins.len();
                 let w = if act { sc(14).min((l.bw - sc(4)).max(sc(5))) } else { sc(5).min((l.bw - sc(2)).max(sc(3))) } as f32;
                 let t = (sc(4) as f32 * 0.5).max(2.0);
                 let (c, a) = if att { (pal().accent, 1.0) } else { (ink, if act { 0.78 } else if min { 0.3 } else { 0.46 }) };

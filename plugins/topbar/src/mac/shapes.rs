@@ -54,6 +54,36 @@ pub(crate) unsafe fn field(dc: HDC, r: RECT, lit: f32, rad: i32) {
     fill_round(dc, r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32, rad as f32, rgb(255, 255, 255), a);
 }
 
+/// A slanted streak of light running once across the tile `r`, `t` 0..1: the glass tapped. On light glass white would
+/// not show, so it is a faint shade there, as in `wash`.
+pub(super) unsafe fn glint(dc: HDC, r: RECT, rad: i32, t: f32) {
+    use windows_sys::Win32::Graphics::GdiPlus::{CombineModeReplace, GdipCreateLineBrush, GdipFillPolygon, GdipSetClipPath, GdipSetLineSigmaBlend, GpLineGradient, PointF, WrapModeTileFlipXY};
+    let g = canvas(dc);
+    if g.is_null() {
+        return;
+    }
+    let (c, a) = if style().light() { (rgb(20, 24, 34), 0.35 * 0.62) } else { (rgb(255, 255, 255), 0.35) };
+    let a = a * ease(((1.0 - t) / 0.35).min(1.0)); // gone softly at the end
+    let (left, top, bottom) = (r.left as f32, r.top as f32, r.bottom as f32);
+    let (w, h) = ((r.right - r.left) as f32, bottom - top);
+    let (band, lean) = (w * 0.5, h * 0.35);
+    let x = left - band - lean + (w + band + lean) * ease(t);
+    let p = |x: f32, y: f32| PointF { X: x, Y: y };
+    let pts = [p(x + lean, top), p(x + lean + band, top), p(x + band, bottom), p(x, bottom)];
+    // the gradient runs square to the streak's edges, from clear over bright to clear
+    let k = band * h / (h * h + lean * lean);
+    let (from, to) = (p(x, bottom), p(x + h * k, bottom + lean * k));
+    let mut br: *mut GpLineGradient = null_mut();
+    GdipCreateLineBrush(&from, &to, argb(c, 0.0), argb(c, a), WrapModeTileFlipXY, &mut br);
+    GdipSetLineSigmaBlend(br, 0.5, 1.0);
+    let path = round_path(left, top, w, h, rad as f32);
+    GdipSetClipPath(g, path, CombineModeReplace);
+    GdipFillPolygon(g, br as *mut GpBrush, pts.as_ptr(), 4, FillModeAlternate);
+    GdipDeleteBrush(br as *mut GpBrush);
+    GdipDeletePath(path);
+    GdipDeleteGraphics(g);
+}
+
 /// Start: four rounded squares in the text colour.
 pub(super) unsafe fn start_mark(dc: HDC, cx: f32, cy: f32, s: f32, c: u32, a: f32) {
     let gap = (s * 0.1).round().max(1.0);
