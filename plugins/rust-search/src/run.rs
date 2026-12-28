@@ -28,6 +28,12 @@ fn has_scheme(line: &str) -> bool {
     line.split_once(':').is_some_and(|(s, _)| s.len() > 1 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-+.".contains(c)))
 }
 
+/// Whether the text says where to look. A bare name is for the shell to find: "powershell" was taken for the folder of
+/// that name in System32, where the launcher's task runs (#3824).
+pub fn has_path(file: &str) -> bool {
+    file.contains(['\\', '/', ':'])
+}
+
 /// Run offers elevation for programs, shortcuts and bare command names. No URL handlers.
 pub fn can_admin(file: &str) -> bool {
     !file.is_empty() && !has_scheme(file) && (!file.contains([':', '/', '\\', '.']) || winrust_common::launch::is_program(file)
@@ -256,10 +262,19 @@ mod tests {
     }
 
     #[test]
+    fn a_bare_name_is_no_folder() {
+        for (file, path) in [("powershell", false), ("cmd.exe", false), (r"C:\Windows", true), (r"\\server\share", true), ("sub/folder", true), ("D:", true)] {
+            assert_eq!(has_path(file), path, "{file}");
+        }
+    }
+
+    #[test]
     fn programs_come_from_path_without_exe() {
         let p = programs();
+        let apps = winrust_common::apps::catalog();
         assert!(p.iter().any(|n| n.eq_ignore_ascii_case("cmd")), "System32 is on PATH");
-        assert!(p.iter().all(|n| !n.to_lowercase().ends_with(".exe")));
+        // Start Menu shortcuts may legitimately end in ".exe" (e.g. "Example.exe.lnk").
+        assert!(p.iter().all(|n| !n.to_lowercase().ends_with(".exe") || apps.iter().any(|a| same_name(&a.name, n))));
         assert!(p.windows(2).all(|w| w[0].to_lowercase() < w[1].to_lowercase()), "sorted, no duplicates");
     }
 

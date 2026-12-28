@@ -36,8 +36,18 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             // window taking the foreground back right after the card appeared both deactivate it for a few
             // milliseconds, and the foreground comes back on its own. Re-check after a delay and close only then, if
             // the card is still open and still not in front (#1829).
-            if (wp & 0xffff) as u32 == WA_INACTIVE && st(|s| s.ta > 0.0 && !s.busy && !matches!(s.purge, Some(Purge::Scanning(_) | Purge::Working(_)))) {
-                SetTimer(h, T_DEACTIVATE, 200, None);
+            if (wp & 0xffff) as u32 == WA_INACTIVE {
+                if st(|s| s.ta > 0.0 && !s.busy && !matches!(s.purge, Some(Purge::Scanning(_) | Purge::Working(_)))) {
+                    SetTimer(h, T_DEACTIVATE, 200, None);
+                }
+            } else {
+                // Back in front (for example after Win+Shift+S closes its overlay): the card owns no child controls,
+                // and Windows may hand activation back without restoring keyboard focus. Without this the card looks
+                // open but Esc and typing go nowhere until the user clicks it.
+                KillTimer(h, T_DEACTIVATE);
+                if GetFocus() != h {
+                    SetFocus(h);
+                }
             }
             0
         }
@@ -58,7 +68,11 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                     KillTimer(h, T_DEACTIVATE);
                     // a dialog or a purge in progress holds the card open, exactly as at the WM_ACTIVATE that scheduled this
                     let (blocked, ta) = st(|s| (s.busy || matches!(s.purge, Some(Purge::Scanning(_) | Purge::Working(_))), s.ta));
-                    if !blocked && close_after_deactivate(IsWindowVisible(h) != 0, ta, GetForegroundWindow() == h) {
+                    let front = GetForegroundWindow() == h;
+                    if front && GetFocus() != h {
+                        SetFocus(h); // active but without keyboard focus: restore it before deciding to stay open
+                    }
+                    if !blocked && close_after_deactivate(IsWindowVisible(h) != 0, ta, front) {
                         hide(h);
                     }
                 }
@@ -71,7 +85,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             0
         }
         mods_rt::WM_EXPAND => {
-            mods_rt::expand(wp);
+            mods_rt::expand(wp, lp as usize);
             0
         }
         0x031D => {
@@ -91,6 +105,8 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             0
         }
         WM_KEYDOWN | WM_SYSKEYDOWN if copy_path_key(wp as u32) => 0,
+        drives::WM_DRIVES => { drives::receive(h); 0 }
+        WM_KEYDOWN | WM_SYSKEYDOWN if lp & (1 << 30) == 0 && drives::key(h, wp as u32) => 0,
         WM_KEYDOWN => {
             // A held Enter must not open another prompt or retry a cancelled launch.
             if wp == VK_RETURN as usize && lp & (1 << 30) != 0 && st(|s| s.run) { return 0; }
@@ -145,8 +161,8 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 }
                 VK_DOWN => move_sel(1),
                 VK_UP => move_sel(-1),
-                VK_NEXT => move_sel(MAX_ROWS as isize),
-                VK_PRIOR => move_sel(-(MAX_ROWS as isize)),
+                VK_NEXT => move_sel(st(|s| drives::rows(s)) as isize),
+                VK_PRIOR => move_sel(-(st(|s| drives::rows(s)) as isize)),
                 key @ (VK_BACK | VK_DELETE) => {
                     st(|s| s.erase(key == VK_DELETE, ctrl));
                     text_changed(h);
@@ -219,15 +235,16 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             }
             0
         }
-        WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION => {
-            place_ime(h);
-            DefWindowProcW(h, m, wp, lp)
-        }
+        // the field draws the composition itself: none of the three may reach DefWindowProc, which opens a window for it
+        WM_IME_STARTCOMPOSITION => { place_ime(h); 0 }
+        WM_IME_COMPOSITION => if compose(h, lp as u32) { 0 } else { DefWindowProcW(h, m, wp, lp) },
+        WM_IME_ENDCOMPOSITION => { compose_step(h, &[], &[], 0); 0 }
         // the input method changed (a different IME, a different keyboard layout, or the IME was switched on again): the old
         // position is gone with it, so state it once more. Without this the candidate list of the newly picked IME opened at
         // the screen's top-left corner, because a popup with no child controls has nothing for the IME to anchor to.
         WM_INPUTLANGCHANGE | WM_IME_SETCONTEXT | WM_SETFOCUS => {
             ime_follow(h);
+            let lp = if m == WM_IME_SETCONTEXT { lp & !(windows_sys::Win32::UI::Input::Ime::ISC_SHOWUICOMPOSITIONWINDOW as isize) } else { lp };
             DefWindowProcW(h, m, wp, lp)
         }
         // TSF input methods ask the window where the composition and the candidate list go instead of being told

@@ -283,12 +283,3 @@ unsafe fn sessions() -> (Vec<App>, Vec<(String, ISimpleAudioVolume)>) {
     }
     (apps, volumes)
 }
-
-/// The sound goes to the next output in the list (with two of them: to the other one).
-pub(super) fn next_output() {
-    let d = winrust_common::audio::devices(false);
-    if d.len() > 1 {
-        let cur = d.iter().position(|x| x.default).unwrap_or(0);
-        winrust_common::audio::set_default(&d[(cur + 1) % d.len()].id);
-    }
-}

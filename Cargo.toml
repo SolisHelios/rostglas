@@ -1,6 +1,6 @@
 [package]
 name = "plugin-launcher"
-version = "0.8.9"
+version = "0.9.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
@@ -8,6 +8,10 @@ license = "MIT OR Apache-2.0"
 name = "plugin-launcher"
 path = "src/main.rs"
 test = false # the embedded manifest demands admin: a test exe could not start from a normal shell
+
+[[test]]
+name = "install-owned"
+path = "common/src/install/owned.rs"
 
 [[test]]
 name = "wintools-links"
@@ -26,15 +30,27 @@ name = "install-task"
 path = "src/task.rs"
 
 [[test]]
+name = "cli-list"
+path = "src/cli/list.rs"
+
+[[test]]
 name = "install-preview"
 path = "src/cli/preview.rs"
+
+[[test]]
+name = "cli-wintools"
+path = "src/cli/wintools.rs"
+
+[[test]]
+name = "ui-wintools-state"
+path = "src/ui/wintools_state.rs"
 
 [[test]]
 name = "update-manifest"
 path = "src/update/manifest.rs"
 [[test]]
 name = "update-swap"
-path = "src/update/swap.rs"
+path = "tests/update_swap.rs"
 
 [[test]]
 name = "update-schedule"
@@ -45,8 +61,32 @@ name = "update-stage2"
 path = "src/update/stage2.rs"
 
 [[test]]
+name = "install-sweep"
+path = "src/install/sweep.rs"
+
+[[test]]
+name = "update-channel"
+path = "src/update/channel_logic.rs"
+
+[[test]]
+name = "dev-download-state"
+path = "src/updater_ui/dev_download.rs"
+
+[[test]]
+name = "dev-manifest"
+path = "src/update/dev_manifest.rs"
+
+[[test]]
+name = "dev-install-logic"
+path = "src/update/dev_install_logic.rs"
+
+[[test]]
 name = "install-put"
 path = "src/install/put.rs"
+
+[[test]]
+name = "install-shell"
+path = "src/install/shell.rs"
 
 [[test]]
 name = "install-lyrics"
@@ -65,7 +105,7 @@ name = "explorer-folder-backups"
 path = "src/install/explorer/folder_backup.rs"
 
 [dependencies]
-winrust-common = { path = "common" }
+winrust-common = { path = "common", features = ["ed25519-dalek"] }
 ed25519-dalek = "3.0.0" # signed update manifests (src/update)
 sha2 = "0.10.8"
 windows = { version = "0.62", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_Foundation", "Win32_Networking_NetworkListManager", "Win32_System_Com", "Win32_System_Ole", "Win32_System_TaskScheduler", "Win32_System_Variant", "Win32_System_WinRT"] } # src/task.rs + src/update + src/notify_ui: scheduled tasks, connectivity check, native Windows toast without PowerShell
@@ -97,6 +137,7 @@ members = [
     "plugins/wintools",
     "plugins/oxid-settings",
     "tools/winrust-sign",
+    "tools/winrust-dev-dl",
 ]
 # Stay separate projects with their own target\ and Cargo.lock, because they need panic = "unwind" (the profile below is
 # shared by every member): rust-search's service threads must not take the process down.

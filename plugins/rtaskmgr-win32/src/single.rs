@@ -5,19 +5,20 @@
 use std::{
     mem, ptr,
     sync::atomic::{AtomicIsize, Ordering},
+    time::{Duration, Instant},
 };
 use winapi::{
     shared::{
         minwindef::{BOOL, FALSE, LPARAM, TRUE},
         windef::{HWND, RECT},
-        winerror::ERROR_ALREADY_EXISTS,
+        winerror::{ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS},
     },
     um::{
         errhandlingapi::GetLastError,
         handleapi::CloseHandle,
         processthreadsapi::GetCurrentProcessId,
-        synchapi::CreateMutexW,
-        winnt::HANDLE,
+        synchapi::{CreateMutexW, OpenMutexW},
+        winnt::{HANDLE, SYNCHRONIZE},
         winuser::*,
     },
 };
@@ -55,8 +56,44 @@ fn claim_named(name: &str) -> bool {
 }
 
 /// true — мы единственный экземпляр; false — диспетчер задач уже запущен (в этом же сеансе).
-pub fn claim() -> bool {
-    claim_named(MUTEX)
+pub fn claim(restarting: bool) -> bool {
+    claim_with_retry(restarting, || claim_named(MUTEX))
+}
+
+fn claim_with_retry(restarting: bool, mut attempt: impl FnMut() -> bool) -> bool {
+    // ShellExecute may return after the elevated child has already reached this point.
+    // Only an explicit UAC restart waits for the previous instance to finish saving and quit.
+    let start = Instant::now();
+    loop {
+        if attempt() { return true; }
+        if !restarting || start.elapsed() >= Duration::from_secs(5) { return false; }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn appeared_named(name: &str, wait: Duration) -> bool {
+    let start = Instant::now();
+    loop {
+        unsafe {
+            let h = OpenMutexW(SYNCHRONIZE, FALSE, wide(name).as_ptr());
+            if !h.is_null() {
+                CloseHandle(h);
+                return true;
+            }
+            if GetLastError() == ERROR_ACCESS_DENIED {
+                return true; // held by an elevated instance
+            }
+        }
+        if start.elapsed() >= wait {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// `schtasks /run` also succeeds when the task then shows nothing (#3118): true once an instance really holds the mutex.
+pub fn appeared(wait: Duration) -> bool {
+    appeared_named(MUTEX, wait)
 }
 
 /// Помечает главное окно свойством: так его находит второй запуск, даже если первый работает с правами
@@ -225,10 +262,21 @@ mod tests {
     }
 
     #[test]
+    fn only_admin_restart_waits_for_the_previous_instance() {
+        let mut tries = 0;
+        assert!(!claim_with_retry(false, || { tries += 1; false }));
+        assert_eq!(tries, 1);
+        assert!(claim_with_retry(true, || { tries += 1; tries == 3 }));
+        assert_eq!(tries, 3);
+    }
+
+    #[test]
     fn mutex_is_taken_only_once() {
         // своё имя на процесс: не мешаем настоящему диспетчеру, если он запущен
         let name = format!("Local\\RTaskMgr-Test-{}", std::process::id());
         assert!(claim_named(&name), "первый запрос должен взять мьютекс");
         assert!(!claim_named(&name), "второй запрос должен увидеть занятый мьютекс");
+        assert!(appeared_named(&name, Duration::ZERO));
+        assert!(!appeared_named(&format!("{name}-nobody"), Duration::from_millis(150)));
     }
 }

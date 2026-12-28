@@ -107,7 +107,7 @@ mod appcommand_tests {
 
 #[cfg(test)]
 mod pin_match_tests {
-    use crate::pin_of_other_exe;
+    use crate::{pin_of_a_copy, pin_of_other_exe};
 
     #[test]
     fn windows_find_their_pin_across_exes() {
@@ -123,6 +123,36 @@ mod pin_match_tests {
         assert!(!pin_of_other_exe(up, "--processStart Slack.exe", "", app, ""));
         assert!(!pin_of_other_exe(r"c:\x\launcher.exe", "", "", app, ""));
         assert!(!pin_of_other_exe("", "", "", app, ""));
+    }
+
+    #[test]
+    fn steams_own_windows_join_its_pin_but_its_games_do_not() {
+        let pin = r"c:\program files (x86)\steam\steam.exe";
+        let of = |exe: &str| pin_of_other_exe(pin, "", "", exe, "");
+        assert!(of(r"c:\program files (x86)\steam\bin\cef\cef.win64\steamwebhelper.exe"));
+        assert!(!of(r"c:\program files (x86)\steam\steamapps\common\portal\portal.exe"));
+        assert!(!of(r"d:\other\bin\steamwebhelper.exe"));
+        assert!(!of(""));
+        // a program that only ends in "steam.exe" keeps the usual match
+        assert!(pin_of_other_exe(r"c:\a\app-1.0\mysteam.exe", "", "", r"c:\a\app-1.1\mysteam.exe", ""));
+    }
+
+    #[test]
+    fn another_copy_of_the_pinned_program_joins_its_pin() {
+        let name = |f: &str| match f {
+            r"c:\desk\app\chat.exe" | r"c:\programs\chat\chat.exe" => "Chat",
+            r"c:\a\launcher.exe" => "Game A",
+            r"c:\b\launcher.exe" => "Game B",
+            r"c:\a\tool.exe" | r"c:\b\tool.exe" => "tool", // the files name no product
+            _ => "Same",
+        }.to_string();
+        assert!(pin_of_a_copy(r"c:\desk\app\chat.exe", r"c:\programs\chat\chat.exe", name));
+        assert!(!pin_of_a_copy(r"c:\a\launcher.exe", r"c:\b\launcher.exe", name));
+        assert!(!pin_of_a_copy(r"c:\a\tool.exe", r"c:\b\tool.exe", name));
+        assert!(!pin_of_a_copy(r"c:\a\electron.exe", r"c:\b\electron.exe", name));
+        assert!(!pin_of_a_copy(r"c:\a\javaw.exe", r"c:\b\javaw.exe", name));
+        assert!(!pin_of_a_copy(r"c:\a\x.exe", r"c:\a\y.exe", name));
+        assert!(!pin_of_a_copy("", "", name));
     }
 }
 
@@ -246,7 +276,7 @@ mod bar_tests {
             SendMessageW(sw, WM_TIMER, switcher_hover::SW_HOVER_TIMER, 0);
             assert_eq!(SW.with_borrow(|(_, i)| *i), 0, "hover picks a card after the 0.2 s dwell");
             opt.store(1, Relaxed);
-            alt_tab(false);
+            alt_tab(false, false);
 
             let close = SW_CARDS.with_borrow(|(cards, _)| thumbs::close_rect(&cards[0]));
             let at_close = ((close.top + 2) << 16 | (close.left + 2)) as isize;
@@ -303,7 +333,7 @@ mod bar_tests {
         let key = |to: &str| super::WINX_KEYS[targets.iter().position(|&t| t == to).unwrap()];
         // the letters Windows' own Win+X menu uses
         for (to, k) in [("mblctr.exe", "b"), ("ms-settings:appsfeatures", "f"), ("powercfg.cpl", "o"), ("eventvwr.msc", "v"), ("ms-settings:about", "y"),
-            ("devmgmt.msc", "m"), ("ms-settings:network", "w"), ("diskmgmt.msc", "k"), ("compmgmt.msc", "g"), ("!term", "i"), ("taskmgr.exe", "t"),
+            ("devmgmt.msc", "m"), ("ms-settings:network", "w"), ("diskmgmt.msc", "k"), ("compmgmt.msc", "g"), ("!term", "i"), ("!term_admin", "a"), ("taskmgr.exe", "t"),
             ("ms-settings:", "n"), ("shell:MyComputerFolder", "e"), ("!run", "r"), ("!desktop", "d"), ("!sleep", "us"), ("!hibernate", "uh"),
             ("!restart", "ur"), ("!shutdown", "uu")]
         {
@@ -471,9 +501,9 @@ mod bar_tests {
         use crate::*;
         set_opt(Opt::NoLang, 0); // these tests are about the label being there
         let saved = LANG_LABEL.replace("ENG".to_string());
-        assert_eq!(lang_slot(), SYS_LANG);
+        assert_eq!(lang_slot(), tray_grid::SYS_LANG_FULL);
         LANG_LABEL.set("中".to_string());
-        if !vert() { assert_eq!(lang_slot(), 28); }
+        if !vert() { assert_eq!(lang_slot(), tray_grid::metrics().slot); }
         LANG_LABEL.set(saved);
     }
 
@@ -487,13 +517,15 @@ mod bar_tests {
         }
         set_opt(Opt::NoLang, 0);
         set_opt(Opt::NoNet, 0);
+        set_opt(Opt::NoSound, 0);
+        let g = tray_grid::metrics();
         BAT.set((-1, false)); // a desktop: no battery in the group
-        assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_END);
+        assert_eq!(sys_w(), sc(g.lang + g.wifi + g.vol + g.end));
         BAT.set((80, false));
-        assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_BAT + SYS_END);
+        assert_eq!(sys_w(), sc(g.lang + g.wifi + g.vol + g.bat + g.end));
         BAT.set((-1, false));
         set_opt(Opt::NoNet, 1);
-        assert_eq!(sys_w(), SYS_LANG + SYS_VOL + SYS_END);
+        assert_eq!(sys_w(), sc(g.lang + g.vol + g.end));
         set_opt(Opt::NoNet, 0);
     }
 
@@ -623,7 +655,8 @@ mod bar_tests {
     #[test]
     fn stale_claude_pin_resolves_to_installed_version() {
         // real system check: skipped where the Claude package is not installed (CI)
-        let old = r"c:\program files\windowsapps\claude_5.11492.5.0_x64__pzs8sxrjxfjjc\app\claude.exe";
+        // A real release number can match the installed version, leaving no stale path to repair.
+        let old = r"c:\program files\windowsapps\claude_0.0.0.0_x64__pzs8sxrjxfjjc\app\claude.exe";
         let Some((fam, _)) = super::msix_family(old) else { panic!() };
         let mut n = 0u32;
         let mut len = 0u32;
@@ -763,6 +796,74 @@ mod opacity_tests {
         assert_eq!(composite_pixel(bg, 0xFF10_2030, 128), 0xFF10_2030); // an icon pixel
     }
 
+    /// The snapshot buffer is kept across paints: refilled each frame, never leaving stale pixels or a wrong length.
+    #[test]
+    fn the_background_snapshot_reuses_its_buffer() {
+        unsafe {
+            let mut pixels = vec![0xFF12_3456u32; 40 * 20]; // a stand-in back buffer with alpha set
+            let bits = pixels.as_mut_ptr();
+            let mut buf = Vec::new();
+            background(bits, 40, 20, &mut buf);
+            assert_eq!(buf.len(), 40 * 20);
+            assert!(buf.iter().all(|&p| p == 0x0012_3456)); // alpha masked, colour kept
+            assert!(pixels.iter().all(|&p| p & 0xFF00_0000 == 0)); // masked in the back buffer too
+            pixels.fill(0xFFAB_CDEF); // the pixels of a later frame
+            background(bits, 40, 20, &mut buf);
+            assert!(buf.iter().all(|&p| p == 0x00AB_CDEF)); // refilled, not the first frame's
+            background(bits, 20, 10, &mut buf); // a smaller bar into the same, roomier buffer
+            assert_eq!(buf.len(), 20 * 10);
+            assert!(buf.iter().all(|&p| p == 0x00AB_CDEF));
+        }
+    }
+
+    /// Heap-profiles the background snapshot the way the bar takes it every frame: the reused buffer (new, as
+    /// BG_SNAP does) against the old per-frame `to_vec()`. dhat allows only one profiler at a time, so run it alone:
+    ///   cargo test -p topbar --features dhat bench_background_allocs -- --ignored --nocapture
+    #[cfg(feature = "dhat")]
+    #[test]
+    #[ignore]
+    fn bench_background_allocs() {
+        unsafe {
+            let class = wide("STATIC");
+            let w = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE, class.as_ptr(), null(), WS_POPUP, 0, 0, 8, 8, null_mut(), null_mut(), null_mut(), null());
+            assert!(!w.is_null());
+            let wdc = GetDC(w);
+            let (width, height, frames) = (1920i32, 48i32, 100usize); // a 1080p-wide bar, 100 frames
+            let (bmp, bits) = back_buffer(wdc, width, height, true);
+            assert!(!bits.is_null());
+
+            let _profiler = dhat::Profiler::builder().testing().build();
+
+            // NEW: one buffer reused across frames, exactly as BG_SNAP does in the paint path
+            let mut buf = Vec::new();
+            let before = dhat::HeapStats::get();
+            for _ in 0..frames {
+                background(bits, width, height, &mut buf);
+            }
+            std::hint::black_box(&buf);
+            let after_new = dhat::HeapStats::get();
+
+            // OLD: every frame allocated a fresh screen-sized Vec, as background() used to
+            for _ in 0..frames {
+                let px = std::slice::from_raw_parts(bits, (width * height) as usize);
+                std::hint::black_box(px.to_vec());
+            }
+            let after_old = dhat::HeapStats::get();
+
+            let frame_bytes = (width * height) as u64 * 4;
+            let (new_a, new_b) = (after_new.total_blocks - before.total_blocks, after_new.total_bytes - before.total_bytes);
+            let (old_a, old_b) = (after_old.total_blocks - after_new.total_blocks, after_old.total_bytes - after_new.total_bytes);
+            println!("\n=== background() snapshot: {}x{} bar ({} B/frame) x {} frames ===", width, height, frame_bytes, frames);
+            println!("NEW (reuse buffer): {:>4} allocs, {:>9} B total - one {} B buffer kept alive", new_a, new_b, frame_bytes);
+            println!("OLD (to_vec/frame): {:>4} allocs, {:>9} B total - {:.1} MB of churn", old_a, old_b, old_b as f64 / 1e6);
+            println!("=> the fix drops {} allocations and {:.1} MB of per-frame churn down to a single reused buffer.\n", old_a.saturating_sub(new_a), old_b as f64 / 1e6);
+
+            DeleteObject(bmp);
+            ReleaseDC(w, wdc);
+            DestroyWindow(w);
+        }
+    }
+
     #[test]
     fn a_dimmed_frame_is_darker_and_keeps_its_alpha_in_both_modes() {
         unsafe {
@@ -808,7 +909,8 @@ mod opacity_tests {
                 let dc = CreateCompatibleDC(wdc);
                 let (bmp, bits) = back_buffer(wdc, 40, 20, per_pixel);
                 let old = SelectObject(dc, bmp);
-                let bg = background(bits, 40, 20);
+                let mut bg = Vec::new();
+                background(bits, 40, 20, &mut bg);
                 assert!(present(w, wdc, dc, bits, &bg, RECT { left: 0, top: 0, right: 40, bottom: 20 }, 128, per_pixel, 0));
                 if per_pixel {
                     assert_eq!(GetLayeredWindowAttributes(w, null_mut(), null_mut(), null_mut()), 0);
@@ -863,6 +965,48 @@ mod fullscreen_hold_tests {
 }
 
 #[cfg(test)]
+mod vcl_owner_tests {
+    use crate::*;
+
+    #[test]
+    fn untitled_owned_window_uses_owner_title_and_icon() {
+        unsafe {
+            let class = wide("STATIC");
+            let title = wide("Foxmail");
+            let owner = CreateWindowExW(0x0000_0100, class.as_ptr(), title.as_ptr(), WS_POPUP, 100, 100, 0, 0, null_mut(), null_mut(), null_mut(), null());
+            assert!(!owner.is_null());
+            let form = CreateWindowExW(0x0001_0100, class.as_ptr(), null(), WS_OVERLAPPEDWINDOW, 120, 120, 400, 300, owner, null_mut(), null_mut(), null());
+            assert!(!form.is_null());
+            ShowWindow(owner, SW_SHOWNOACTIVATE);
+            ShowWindow(form, SW_SHOWNOACTIVATE);
+
+            let mut listed = Vec::new();
+            EnumWindows(Some(apps::collect), &mut listed as *mut _ as LPARAM);
+            assert!(listed.contains(&form), "real VCL form owned by 0x0 placeholder must be listed (#4178)");
+            assert!(!listed.contains(&owner), "non-iconic 0x0 placeholder must not duplicate the form");
+            assert_eq!(win_title(form), "Foxmail", "untitled owned form falls back to its owner's title");
+
+            let ic = LoadIconW(null_mut(), IDI_APPLICATION);
+            assert!(!ic.is_null());
+            SendMessageW(owner, windows_sys::Win32::UI::WindowsAndMessaging::WM_SETICON, 1, ic as isize);
+            assert_eq!(icon_of(form), ic, "owned form without an icon falls back to its owner's icon");
+
+            let tool_title = wide("HiddenTool");
+            let tool_owner = CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), tool_title.as_ptr(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), null_mut(), null());
+            assert!(!tool_owner.is_null());
+            let tool_child = CreateWindowExW(WS_EX_APPWINDOW, class.as_ptr(), null(), WS_OVERLAPPEDWINDOW, 120, 120, 200, 150, tool_owner, null_mut(), null_mut(), null());
+            assert!(!tool_child.is_null());
+            assert_ne!(win_title(tool_child), "HiddenTool", "toolwindow owner title must not leak to an owned window");
+
+            DestroyWindow(tool_child);
+            DestroyWindow(tool_owner);
+            DestroyWindow(form);
+            DestroyWindow(owner);
+        }
+    }
+}
+
+#[cfg(test)]
 mod announce_tests {
     use crate::announce_due;
 
@@ -895,6 +1039,13 @@ mod announce_tests {
         assert!(!back_to_own_window(true, true, false, false, false)); // the window in front is not shown
         assert!(!back_to_own_window(true, true, true, true, false)); // minimized
         assert!(!back_to_own_window(true, true, true, false, true)); // the window in front is fullscreen itself
+    }
+
+    #[test]
+    fn a_minimizing_window_is_told_its_button_in_eight_bytes() {
+        let rc = super::RECT { left: -1920, top: 4, right: -1880, bottom: 44 }; // on a monitor left of the primary
+        assert_eq!(super::hook_rect(rc), [-1920, 4, -1880, 44]);
+        assert_eq!(super::hook_rect(super::RECT { left: 40_000, ..rc })[0], i16::MAX);
     }
 
     #[test]

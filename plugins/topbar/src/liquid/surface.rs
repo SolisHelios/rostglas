@@ -3,7 +3,7 @@
 use super::*;
 use super::capture::{Area, CACHE, HOME, ROOM, bar_capture_area, cut, flat, grab_for, keep, look_again, take_look, trace};
 use super::fade::{Key, fade_frame};
-use super::gpu::{FAILS, Job, PAUSED, READY, STATE, TX};
+use super::gpu::{FAILS, GpuMiss, Job, PAUSED, READY, STATE, TX, invalidate_if_visible, miss_action};
 use super::strip::picture;
 use super::tilt_fill::{TILT, show_tilted};
 
@@ -28,9 +28,7 @@ unsafe fn bake(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i32, mat: Mat
     let cfg = winrust_common::style::glass_cfg();
     let light = winrust_common::style::mac_light();
     let gpu = cfg.liquid && mat != Mat::Label;
-    if gpu {
-        warm();
-    }
+    if gpu { warm(); } else if !cfg.liquid && !super::wanted() { super::gpu::stop_worker(); }
     let id = hwnd as isize;
     let mut wr: RECT = std::mem::zeroed();
     GetWindowRect(hwnd, &mut wr);
@@ -94,6 +92,7 @@ unsafe fn bake(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i32, mat: Mat
             let same = |a: &Key| Key { serial: a.serial, x: a.x, y: a.y, ..key } == *a;
             let mut asked = e.asked.take().filter(|a| use_gpu && same(&a.0));
             let mut made = key;
+            let mut send_miss = GpuMiss::Unavailable;
             if use_gpu && asked.is_none() {
                 // the backdrop of the scene, cut from the copy and averaged down (black where it runs off the screen)
                 let (cw, ch) = (e.cap.right - e.cap.left, e.cap.bottom - e.cap.top);
@@ -134,12 +133,8 @@ unsafe fn bake(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i32, mat: Mat
                 asked = match TX.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                     Some(t) => match t.try_send((job, reply)) {
                         Ok(()) => Some((key, got, t0)),
-                        Err(TrySendError::Disconnected(_)) => {
-                            READY.store(false, Relaxed);
-                            STATE.store(3, Relaxed);
-                            None
-                        }
-                        Err(TrySendError::Full(_)) => None,
+                        Err(TrySendError::Disconnected(_)) => { READY.store(false, Relaxed); STATE.store(3, Relaxed); None }
+                        Err(TrySendError::Full(_)) => { send_miss = GpuMiss::QueueFull; None }
                     },
                     None => None,
                 };
@@ -149,34 +144,33 @@ unsafe fn bake(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i32, mat: Mat
                 // painted again then). A surface that has nothing to show yet waits a little, or it would open plain.
                 let old = e.shown && e.baked.len() == frame.len();
                 let wait = std::time::Instant::now();
-                let mut hung = false;
+                let mut miss = send_miss;
                 if let Some((of, got, since)) = asked {
                     made = of;
                     match got.recv_timeout(Duration::from_millis(if old || !patient { 0 } else { 150 })) {
-                        Ok(px) => glass = Some(px).filter(|px| px.len() == (lw * lh * 4) as usize),
-                        Err(RecvTimeoutError::Timeout) => {
-                            hung = since.elapsed() >= Duration::from_secs(1);
-                            e.asked = Some((of, got, since));
+                        Ok(px) => {
+                            glass = Some(px).filter(|px| px.len() == (lw * lh * 4) as usize);
+                            if glass.is_none() { miss = GpuMiss::BadReply; }
                         }
-                        Err(RecvTimeoutError::Disconnected) => {}
+                        Err(RecvTimeoutError::Timeout) => {
+                            let hung = since.elapsed() >= Duration::from_secs(1);
+                            if !hung { e.asked = Some((of, got, since)); }
+                            miss = GpuMiss::Pending { hung, waited_ms: wait.elapsed().as_millis().min(u32::MAX as u128) as u32 };
+                        }
+                        Err(RecvTimeoutError::Disconnected) => miss = GpuMiss::Superseded,
                     }
                 }
                 // a busy GPU (4K, capture overlays) misses a few frames: pause and try again, never give up for good (#928)
                 if glass.is_some() {
                     FAILS.store(0, Relaxed);
                 } else {
-                    // counted in waited time: about a second in all, whatever the length of one wait
-                    let ms = wait.elapsed().as_millis() as u32 + 1;
-                    if FAILS.fetch_add(ms, Relaxed) + ms >= 1000 || hung {
-                        FAILS.store(0, Relaxed);
-                        PAUSED.store(crate::now_ms() + 30_000, Relaxed);
-                    }
+                    let (next_fails, pause, retry) = miss_action(miss, FAILS.load(Relaxed), ready(), IsWindowVisible(hwnd) != 0);
+                    FAILS.store(next_fails, Relaxed);
+                    if pause { PAUSED.store(crate::now_ms() + 30_000, Relaxed); }
                     if old || !patient {
                         e.key = Key::default();
                         trace("late", t0, w, h);
-                        if e.asked.is_none() {
-                            InvalidateRect(hwnd, std::ptr::null(), 0); // dropped or not taken: asks again
-                        }
+                        if retry && e.asked.is_none() { InvalidateRect(hwnd, std::ptr::null(), 0); }
                         if old { frame.copy_from_slice(&e.baked); }
                         return old;
                     }
@@ -219,7 +213,7 @@ unsafe fn bake(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i32, mat: Mat
             // a failed render is tried again on the next frame (until the GPU is given up on)
             e.key = if use_gpu && glass.is_none() { Key::default() } else { made };
             if e.key != key && glass.is_some() {
-                InvalidateRect(hwnd, std::ptr::null(), 0);
+                invalidate_if_visible(hwnd);
             }
             trace(if glass.is_some() { "glass" } else { "plain" }, t0, w, h);
         }

@@ -2,13 +2,15 @@
 
 mod cpu;
 mod disk;
+pub mod drivepool;
 mod gpu;
 mod mem;
 
 pub use cpu::{CoreKind, cpu_core_kinds};
 #[cfg(test)]
 pub use disk::disk_info;
-pub use disk::{DiskInfo, disk_info_for, has_page_file, volumes_total};
+pub use disk::{DiskInfo, disk_info_for, disk_info_for_formatted, has_page_file, volumes_total};
+pub use drivepool::{PoolTopology, StorageTopology, discover_topology};
 pub use gpu::{GpuReg, Nvml, gpu_registry};
 #[cfg(test)]
 pub use mem::{Dimm, parse_smbios};
@@ -68,6 +70,18 @@ mod tests {
         assert_eq!((d.size_mb, d.form, d.kind, d.speed, d.cfg_speed), (16384, "SODIMM", "DDR5", 5600, 5600));
         assert_eq!((d.locator.as_str(), d.mfr.as_str()), ("DIMM A", "Samsung"));
         assert_eq!(hw.installed_mb(), 16384);
+    }
+
+    #[test]
+    fn smbios_counts_populated_devices_when_the_array_reports_no_slots() {
+        let mut t = table();
+        t[0x0D] = 0; // Type 16 reports zero slots despite one populated Type 17 record.
+        let hw = parse_smbios(&t);
+        assert_eq!((hw.slots, hw.dimms.len(), hw.installed_mb()), (1, 1, 16384));
+
+        // The same devices without the Type 16 record or its double NUL.
+        let devices = &t[usize::from(t[1]) + 2..];
+        assert_eq!(parse_smbios(devices), hw);
     }
 
     #[test]

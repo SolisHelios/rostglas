@@ -8,7 +8,7 @@ use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
 pub fn dark_title(h: HWND) {
     unsafe {
         let set = |attr: u32, v: i32| { DwmSetWindowAttribute(h, attr, &v as *const _ as _, 4); };
-        set(20, !winrust_common::style::style().light() as i32); // immersive dark mode, except on the light style
+        winrust_common::style::set_dark_title_bar(h, !winrust_common::style::style().light()); // immersive dark mode, except on the light style
         set(33, if winrust_common::style::style().square() { 1 } else { 2 }); // round corners, square in the terminal and tiling styles
         set(35, pal().bg as i32); // caption
         set(36, pal().text as i32); // caption text
@@ -26,6 +26,24 @@ pub fn show_painted(h: HWND, show: impl FnOnce()) {
         show();
         RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
         cloak(0);
+    }
+}
+
+/// While it lives nothing of window `h` is painted; then all of it at once. Opening a folder moves, shows and refills several
+/// child windows, and each step was seen on its own.
+pub(crate) struct Frozen(HWND);
+
+/// None for a window that is not on screen: the message that ends the freeze would show it.
+pub(crate) fn freeze(h: HWND) -> Option<Frozen> {
+    unsafe { (IsWindowVisible(h) != 0).then(|| { SendMessageW(h, WM_SETREDRAW, 0, 0); Frozen(h) }) }
+}
+
+impl Drop for Frozen {
+    fn drop(&mut self) {
+        unsafe {
+            SendMessageW(self.0, WM_SETREDRAW, 1, 0);
+            RedrawWindow(self.0, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        }
     }
 }
 
@@ -51,15 +69,18 @@ pub unsafe fn restyle(h: HWND) {
     let (list, glist, edit) = ST.with_borrow(|s| (s.main_list, s.glist, s.edit));
     if list.is_null() { EnumChildWindows(h, Some(each), 0); } // Recycle Bin owns its controls
     else {
+        let _gm = overlays::layout_guard(list);
+        let _gg = overlays::layout_guard(glist);
         style_browser_list(list, edit);
         measure_columns(list, false);
-        if ST.with_borrow(|s| s.thumbs && !s.grouped_icons) { thumb_spacing(list); InvalidateRect(list, ptr::null(), 1); }
+        if ST.with_borrow(|s| s.thumbs && !s.grouped_icons) { if !viewmode::list() { thumb_spacing(list); } InvalidateRect(list, ptr::null(), 1); }
         if !glist.is_null() {
             style_browser_list(glist, edit);
             // a new style or DPI changes the row height (and the border's colour): re-fit the date group boxes
             resize_group_images();
             if ST.with_borrow(|s| s.grouped_icons) { thumb_spacing(glist); fit_group_metrics(glist); InvalidateRect(glist, ptr::null(), 0); }
         }
+        invalidate_heading_cache();
     }
     for f in [a, b].into_iter().filter(|&f| f != 0) {
         DeleteObject(f as HGDIOBJ);
@@ -87,52 +108,6 @@ pub fn style_browser_list(list: HWND, edit: HWND) {
     }
 }
 
-/// The column dividers are dragged here, not by the header itself: the header's own drag draws a tracking line and
-/// sets the widths too, which ghosts on fast moves. The header's own hit test (HDM_HITTEST) says what is a divider,
-/// so no press on a divider, however close to it, falls through to the header; a drag moves the divider right of
-/// column `k` through `resize_column`; the right edge of the last column does not move, so the columns always fill
-/// the list.
-unsafe extern "system" fn hdr_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
-    match m {
-        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            let mut ht: HDHITTESTINFO = std::mem::zeroed();
-            ht.pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
-            SendMessageW(h, HDM_HITTEST, 0, &mut ht as *mut _ as isize);
-            if ht.flags & HHT_ONDIVIDER != 0 {
-                let list = GetParent(h);
-                let k = ht.iItem;
-                if m == WM_LBUTTONDOWN && (0..3).contains(&k) && columns_resizable(list) {
-                    let kleft: i32 = (0..k).map(|j| SendMessageW(list, LVM_GETCOLUMNWIDTH, j as usize, 0) as i32).sum();
-                    COLDIM.set(Some((k as usize, kleft)));
-                    SetCapture(h);
-                }
-                return 0; // a divider: the header itself must not start a drag
-            }
-            if checks::press_all(GetParent(h), h, ht.pt) { return 0; } // the box over the list: no sorting
-        }
-        WM_MOUSEMOVE => {
-            if let Some((k, kleft)) = COLDIM.get() {
-                resize_column(GetParent(h), k, (lp & 0xFFFF) as i16 as i32 - kleft);
-                SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEWE));
-                return 0;
-            }
-        }
-        WM_LBUTTONUP => {
-            if COLDIM.replace(None).is_some() {
-                ReleaseCapture();
-                return 0;
-            }
-        }
-        WM_CAPTURECHANGED => { COLDIM.set(None); }
-        WM_SETCURSOR if COLDIM.get().is_some() => {
-            SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEWE));
-            return 1;
-        }
-        _ => {}
-    }
-    DefSubclassProc(h, m, wp, lp)
-}
-
 pub(crate) fn style_list_with_font(list: HWND, body: isize) {
     unsafe {
         let light = winrust_common::style::style().light(); // the dark scrollbar theme on a light list was #547
@@ -141,7 +116,8 @@ pub(crate) fn style_list_with_font(list: HWND, body: isize) {
         SetWindowTheme(hdr, w(if light { "ItemsView" } else { "DarkMode_ItemsView" }).as_ptr(), ptr::null());
         for (m, c) in [(LVM_SETBKCOLOR, listbg()), (LVM_SETTEXTBKCOLOR, listbg()), (LVM_SETTEXTCOLOR, pal().text)] { SendMessageW(list, m, 0, c as isize); }
         SendMessageW(list, WM_SETFONT, body as usize, 1);
-        row_height(list, SendMessageW(list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize);
+        let details = SendMessageW(list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize;
+        if details { crate::navigate::repitch_details(list); } else { row_height(list, false); }
         SetWindowSubclass(list, Some(list_sub), 1, 0); // paints the column header (the theme alone leaves it dim)
     }
 }

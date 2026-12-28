@@ -32,16 +32,6 @@ pub(super) unsafe fn pointer_in(hwnd: HWND, open: bool) -> Option<(i32, i32)> {
     result
 }
 
-/// Clicks go through the island (on) or reach it (off).
-pub(super) unsafe fn set_through(h: HWND, on: bool) {
-    if ST.with_borrow_mut(|s| std::mem::replace(&mut s.through, on)) != on {
-        screens::each(h, |h, _| {
-            let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
-            SetWindowLongW(h, GWL_EXSTYLE, (if on { ex | WS_EX_TRANSPARENT } else { ex & !WS_EX_TRANSPARENT }) as i32);
-        });
-    }
-}
-
 /// The button of the open island at this window point.
 pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
     if let Some(found) = card::button_at(x, y) {
@@ -121,12 +111,23 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     let wait = if carried { CARRY_MS } else { dwell_ms() };
                     over.is_some() && !s.block && (carried || !pressed) && t.saturating_sub(s.enter) >= wait
                 };
-                let c = s.hover != hover || s.hot != hot;
+                let mut c = s.hover != hover || s.hot != hot;
                 (s.hover, s.hot) = (hover, hot);
                 if asking {
-                    (s.hover, s.pinned) = (false, false); // the card is all there is until it is answered
+                    (s.hover, s.pinned, s.fg, s.fg_set) = (false, false, null_mut(), false); // the card is all there is until it is answered
+                } else if s.hover || s.pinned {
+                    let fg = GetForegroundWindow();
+                    if !s.fg_set {
+                        (s.fg, s.fg_set) = (fg, true); // remember which app the open island belongs to
+                    } else if foreground_switched(s.fg as isize, fg as isize) {
+                        // the user went to another window or app: fold back and wait for the pointer to leave the strip
+                        (s.hover, s.pinned, s.hot, s.block, s.fg, s.fg_set) = (false, false, None, true, null_mut(), false);
+                        c = true;
+                    }
+                } else {
+                    (s.fg, s.fg_set) = (null_mut(), false);
                 }
-                (c, over.is_some() && !hover && !s.block, s.hover || s.pinned || asking)
+                (c, over.is_some() && !s.hover && !s.block, s.hover || s.pinned || asking)
             });
             set_through(h, !open);
             mixer::tick(t);
@@ -243,7 +244,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     toggle_mute();
                     ST.with_borrow_mut(|s| s.vol = None); // its own doing: nothing to announce
                 }
-                Some((_, Btn::Output)) => mixer::next_output(),
+                Some((_, Btn::Output)) => next_output(),
                 Some((r, Btn::App(i))) => mixer::press(h, i, &r, x),
                 Some((_, Btn::File(i))) => files::copy(h, i),
                 Some((_, Btn::Unfile(i))) => files::remove(i),
@@ -262,12 +263,13 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     let t = now();
                     s.timer_end = if s.timer_end == 0 { t + 300_000 } else { (s.timer_end + 300_000).min(t + 7_200_000) };
                 }),
+                Some((_, Btn::Source)) => {
+                    ST.with_borrow_mut(State::fold);
+                    crate::quick::open_source();
+                }
                 Some((_, Btn::Date)) => {
                     // the island folds away, and the month opens under where it rests (the line or the clock pill)
-                    ST.with_borrow_mut(|s| {
-                        (s.hover, s.pinned, s.block) = (false, false, true);
-                        s.hud = None;
-                    });
+                    ST.with_borrow_mut(State::fold);
                     let mut r: RECT = zeroed();
                     GetWindowRect(h, &mut r);
                     crate::fly::toggle_month((r.left + r.right) / 2, r.top + sc(month_gap()));
@@ -285,8 +287,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 if s.hot == Some(Btn::Timer) && s.timer_end != 0 {
                     s.timer_end = 0; // on the running timer: stop it
                 } else {
-                    (s.hover, s.pinned, s.block) = (false, false, true); // anywhere else: close
-                    s.hud = None;
+                    s.fold(); // anywhere else: close
                 }
                 s.dirty = true;
             });

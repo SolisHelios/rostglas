@@ -105,6 +105,7 @@ mod huffman;
 mod inflate;
 mod made;
 pub use made::Made;
+mod mark;
 mod names;
 mod pick;
 pub use pick::size_of;
@@ -120,6 +121,16 @@ pub use write::{Prepared, prepare, Writer, dos_time};
 #[cfg(test)]
 use names::{CP437_HIGH, decode_name};
 
+/// Path relative to the ZIP root and whether it was stored without a './' prefix.
+fn entry_path(name: &str) -> (&str, bool) {
+    let plain = name.trim_start_matches('/');
+    let mut path = plain;
+    while let Some(rest) = path.strip_prefix("./") {
+        path = rest.trim_start_matches('/');
+    }
+    (path, path == plain)
+}
+
 /// A name from an archive as Windows can store it: other systems allow `a?.txt`, `foo.` and `nul`.
 fn plain_name(name: &str) -> String {
     let mut s: String = name.chars().map(|c| if c.is_control() || "<>\"|?*".contains(c) { '_' } else { c }).collect();
@@ -127,7 +138,9 @@ fn plain_name(name: &str) -> String {
         s.pop();
         s.push('_');
     }
-    if winrust_common::files::is_device_name(&s) { s.insert(0, '_'); }
+    // Windows 10 also resolves device names followed by an extension, e.g. AUX.h.
+    let stem = s.split('.').next().unwrap_or_default().trim_end_matches(' ');
+    if winrust_common::files::is_device_name(stem) { s.insert(0, '_'); }
     s
 }
 
@@ -496,6 +509,46 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    fn dot_zip(tag: &str, files: &[(&str, &str)]) -> (PathBuf, PathBuf) {
+        let d = tmp(tag);
+        let z = d.join("o.zip");
+        let mut w = Writer::new(fs::File::create(&z).unwrap());
+        w.add_dir(".", (0, 0x21)).unwrap();
+        for &(name, data) in files {
+            fs::write(d.join("x"), data).unwrap();
+            w.add_prepared(prepare(name.into(), &d.join("x")).unwrap()).unwrap();
+        }
+        w.finish().unwrap();
+        (d, z)
+    }
+
+    #[test]
+    fn browses_and_selects_entries_with_a_dot_prefix() {
+        let (d, z) = dot_zip("dot_prefix", &[("./.hidden", "-"), (r".\./dir/file.txt", "abc")]);
+        let names = |inner| list_dir(&z, inner).unwrap().into_iter().map(|i| i.name).collect::<Vec<_>>();
+        assert_eq!(names(""), [".hidden", "dir"]);
+        assert_eq!(names("dir"), ["file.txt"]);
+        let pick = ["dir/file.txt".to_string()];
+        assert_eq!(size_of(&z, &pick), 3);
+        extract_some(&z, &pick, &d.join("out")).unwrap();
+        assert_eq!(fs::read(d.join("out/file.txt")).unwrap(), b"abc");
+        assert!(!d.join("out/.hidden").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_dot_prefix_does_not_shadow_the_exact_file() {
+        let (d, z) = dot_zip("dot_alias", &[("./a", "-"), ("a", "AA"), ("b", "BBB"), ("./b", "-")]);
+        let rows = list_dir(&z, "").unwrap();
+        assert_eq!(rows.iter().map(|r| r.size).collect::<Vec<_>>(), [2, 3]);
+        let pick = ["a".to_string(), "b".to_string()];
+        assert_eq!(size_of(&z, &pick), 5);
+        extract_some(&z, &pick, &d.join("out")).unwrap();
+        assert_eq!(fs::read(d.join("out/a")).unwrap(), b"AA");
+        assert_eq!(fs::read(d.join("out/b")).unwrap(), b"BBB");
+        let _ = fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn browses_an_archive_like_folders() {
         let d = tmp("browse");
@@ -579,7 +632,7 @@ mod tests {
         }
         w.finish().unwrap();
         extract(&d.join("o.zip"), &d.join("out"), |_| {}, |_| true).unwrap();
-        for n in ["_NUL", "q_.txt", "q_ (2).txt", "dir_/foo_", "aux.h", "ok.txt"] {
+        for n in ["_NUL", "q_.txt", "q_ (2).txt", "dir_/foo_", "_aux.h", "ok.txt"] {
             assert_eq!(fs::read_to_string(d.join("out").join(n)).unwrap(), "x", "{n}");
         }
         fs::remove_dir_all(&d).unwrap();

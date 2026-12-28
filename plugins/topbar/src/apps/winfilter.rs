@@ -23,6 +23,9 @@ pub(crate) struct WinFacts<'a> {
     pub(crate) ex: u32,
     pub(crate) style: u32,
     pub(crate) owned: bool,
+    /// Owned only by hidden or zero-sized non-toolwindow proxy owner(s) (Lazarus `AppHandle` `"Window"`,
+    /// Delphi/C++Builder `TApplication`, VB6 `ThunderRT6Main`, etc.): the real form stands for the app (#3663).
+    pub(crate) owner_proxy: bool,
     pub(crate) cloaked: bool,
     pub(crate) skipped: bool,
     pub(crate) iconic: bool,
@@ -63,7 +66,7 @@ pub(crate) fn visible_listable(f: &WinFacts<'_>) -> bool {
     if f.cloaked || f.skipped || is_helper_window(f.class, f.title) {
         return false;
     }
-    if !app_style(f.ex) || !owner_allows(f.owned, f.ex) {
+    if !app_style(f.ex) || !(owner_allows(f.owned, f.ex) || (f.owned && f.owner_proxy)) {
         return false;
     }
     // non-activatable transparent overlays (without WS_EX_APPWINDOW) are not app buttons
@@ -110,7 +113,7 @@ pub(crate) fn hidden_app_score(f: &WinFacts<'_>) -> Option<u64> {
     if (f.ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)) != 0 {
         return None;
     }
-    if !app_style(f.ex) || !owner_allows(f.owned, f.ex) {
+    if !app_style(f.ex) || !(owner_allows(f.owned, f.ex) || (f.owned && f.owner_proxy)) {
         return None;
     }
     if (f.style & (WS_CHILD | WS_DISABLED)) != 0 {
@@ -256,6 +259,65 @@ mod tests {
     }
 
     #[test]
+    fn a_form_owned_by_a_proxy_application_window_is_listed() {
+        // Delphi/C++Builder VCL (`TApplication`) and Lazarus/LCL (e.g. Cheat Engine, class `Window`): the real form
+        // is owned by a hidden or zero-sized non-toolwindow proxy and has no WS_EX_APPWINDOW of its own (#3208, #3663).
+        let vcl_form = WinFacts {
+            owned: true,
+            owner_proxy: true,
+            ..visible("TFormMain", "БАЗИС-Мебельщик 2025.12.25 (64-bit) - [ExportTest.fr3d]", 0x0001_0110, APP_FRAME)
+        };
+        assert!(visible_listable(&vcl_form));
+        let lazarus_form = WinFacts {
+            owned: true,
+            owner_proxy: true,
+            ..visible("Window", "Cheat Engine 7.5", 0, APP_FRAME)
+        };
+        assert!(visible_listable(&lazarus_form));
+        // the proxy itself is no button while the form is visible: its zero-size rect is too small; once the
+        // form is hidden by minimizing the proxy, the iconic proxy keeps the taskbar button alive
+        let proxy = visible("TApplication", "БАЗИС-Мебельщик", WS_EX_APPWINDOW, WS_POPUP);
+        assert!(visible_listable(&proxy));
+        assert!(too_small(&WinFacts { width: 0, height: 40, ..proxy }));
+        let minimized_proxy = WinFacts { iconic: true, width: 166, height: 45, ..proxy };
+        assert!(!too_small(&minimized_proxy), "the minimized VCL proxy must stay on the bar");
+        let lazarus_proxy = visible("Window", "Cheat Engine 7.5", 0, WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX);
+        assert!(visible_listable(&lazarus_proxy));
+        assert!(too_small(&WinFacts { width: 0, height: 0, ..lazarus_proxy }));
+        let minimized_lazarus = WinFacts { iconic: true, width: 160, height: 32, ..lazarus_proxy };
+        assert!(!too_small(&minimized_lazarus), "the minimized Lazarus proxy must stay on the bar");
+        // an ordinary owned dialog is still not a taskbar button, even next to a VCL/Lazarus form
+        let dialog = WinFacts { owned: true, ..visible("TFormDialog", "Dialog", 0, APP_FRAME) };
+        assert!(!visible_listable(&dialog));
+        assert!(!visible_listable(&WinFacts { owner_proxy: false, ..vcl_form }), "an owned form needs a proxy owner or WS_EX_APPWINDOW");
+        assert!(!visible_listable(&WinFacts { owner_proxy: false, ..lazarus_form }));
+    }
+
+    #[test]
+    fn foxmail_vcl_untitled_owned_form_and_zero_size_owner() {
+        // #4178: Foxmail 7.2 (Borland VCL) has an untitled WS_OVERLAPPEDWINDOW main form owned by a
+        // visible 0x0 unowned placeholder titled "Foxmail" without WS_EX_APPWINDOW.
+        let main_form = WinFacts {
+            owned: true,
+            owner_proxy: true,
+            width: 1638,
+            height: 960,
+            ..visible("TFoxMainForm", "", 0x0001_0100, 0x16CF_0000)
+        };
+        assert!(visible_listable(&main_form));
+        assert!(!too_small(&main_form));
+
+        let placeholder = WinFacts {
+            width: 0,
+            height: 0,
+            ..visible("TApplication", "Foxmail", 0x0000_0100, 0x94CA_0000)
+        };
+        assert!(visible_listable(&placeholder));
+        assert!(too_small(&placeholder), "non-iconic 0x0 proxy stays out so the form is not duplicated");
+        assert!(!too_small(&WinFacts { iconic: true, ..placeholder }), "minimized proxy keeps the button alive");
+    }
+
+    #[test]
     fn tiny_non_iconic_windows_are_dropped_but_minimized_ones_are_not() {
         let tiny = WinFacts { width: 1, height: 1, ..Default::default() };
         assert!(too_small(&tiny));
@@ -296,6 +358,11 @@ mod tests {
         // a hidden dialog (owned, no WS_EX_APPWINDOW) is not the app's main window
         let dialog = WinFacts { owned: true, ..main };
         assert_eq!(hidden_app_score(&dialog), None);
+        // a hidden VCL/Lazarus form owned by its application proxy is the app's real window; the zero-size proxy is not
+        let vcl_form = WinFacts { owned: true, owner_proxy: true, ..hidden("TFormMain", "БАЗИС-Мебельщик", 0x0001_0110, APP_FRAME, 1200, 800) };
+        assert!(hidden_app_score(&vcl_form).is_some());
+        let proxy = hidden("TApplication", "БАЗИС-Мебельщик", WS_EX_APPWINDOW, WS_POPUP, 0, 0);
+        assert_eq!(hidden_app_score(&proxy), None);
         // hung windows and tiny placeholders are skipped
         assert_eq!(hidden_app_score(&WinFacts { hung: true, ..main }), None);
         assert_eq!(hidden_app_score(&hidden("Qt51514QWindowIcon", "微信", 0, APP_FRAME, 80, 50)), None);

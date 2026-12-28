@@ -76,6 +76,7 @@ fn key_vk(k: &str) -> Option<u32> {
         return u32::from_str_radix(hex, 16).ok().filter(|&v| (1..=0xFE).contains(&v) && !is_modifier_vk(v));
     }
     match l.as_str() {
+        "+" => return Some(0xBB), // the main equals/plus key; Num+ is distinct
         "bksp" => return Some(0x08),
         "ins" => return Some(0x2D),
         "pageup" => return Some(0x21),
@@ -170,7 +171,7 @@ impl Shortcut {
         if self.is_none() { "none".into() } else { self.parts().join("+") }
     }
     pub fn display(self) -> String {
-        if self.is_none() { t!("Отключено", "Disabled", ar: "معطّل", ja: "無効", pt: "Desativado", zh: "已禁用", es: "Desactivado", tw: "已停用", uk: "Вимкнено", fr: "Désactivé", de: "Deaktiviert", tr: "Devre dışı").to_string() } else { self.format() }
+        if self.is_none() { t!("Отключено", "Disabled", ar: "معطّل", ja: "無効", pt: "Desativado", zh: "已禁用", es: "Desactivado", tw: "已停用", uk: "Вимкнено", fr: "Désactivé", de: "Deaktiviert", tr: "Devre dışı", pl: "Wyłączone").to_string() } else { self.format() }
     }
 }
 
@@ -209,6 +210,26 @@ mod tests {
             assert_eq!(Shortcut::unpack(d.pack()), d);
         }
         assert_eq!(sc(W | S, 0x53).format(), "Win+Shift+S");
+    }
+
+    #[test]
+    fn plus_key_alias_keeps_modifiers_and_keypad_distinct() {
+        assert_eq!(Shortcut::parse("Ctrl++", true), Some(sc(C, 0xBB)));
+        assert_eq!(Shortcut::parse("Ctrl+Shift++", true), Some(sc(C | S, 0xBB)));
+        assert_eq!(Shortcut::parse("Ctrl+=", true), Some(sc(C, 0xBB)));
+        assert_eq!(Shortcut::parse("Ctrl+Num+", true), Some(sc(C, 0x6B)));
+        assert_eq!(Shortcut::parse("+", false), Some(sc(0, 0xBB)));
+        assert_eq!(Shortcut::parse("+", true), None);
+        assert_eq!(Shortcut::parse("Ctrl+", true), None);
+        assert_eq!(Shortcut::parse("Ctrl+Num++", true), None);
+        assert_eq!(sc(C, 0xBB).format(), "Ctrl+=");
+        assert_eq!(sc(C | S, 0xBB).format(), "Ctrl+Shift+=");
+        assert_eq!(sc(C, 0x6B).format(), "Ctrl+Num+");
+        let table = parse_table("tiler.gap_more = Ctrl++\n");
+        assert_eq!(table[Action::TilerGapMore as usize], sc(C, 0xBB));
+        let saved = format_table(&table);
+        assert_eq!(saved, "tiler.gap_more = Ctrl+=\n");
+        assert_eq!(parse_table(&saved), table);
     }
 
     #[test]
@@ -335,5 +356,49 @@ mod tests {
         assert_eq!(parse_table(&txt), defaults());
         let edited = format!("{txt}\nsearch.open = Ctrl+Space\n");
         assert_eq!(parse_table(&edited)[Action::SearchOpen as usize], sc(C, 0x20));
+    }
+
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn set_keeps_a_binding_written_since_the_cache() {
+        // #2612: `set` used to build from the up-to-a-second-old cache, so a binding written to the file
+        // by another editor in between was silently reverted by the next save.
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let f = std::env::temp_dir().join(format!("winrust-shortcuts-set-{}-{}.txt", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let _ = std::fs::remove_file(&f);
+        unsafe { std::env::set_var("WINRUST_SHORTCUTS", &f) };
+        super::store::reload(); // cache the (empty) file
+        std::fs::write(&f, "topbar.emoji = none\n").unwrap(); // another editor, no reload in between
+        super::store::set(Action::SearchOpen, NONE).unwrap();
+        let t = parse_table(&std::fs::read_to_string(&f).unwrap());
+        assert_eq!(t[Action::BarEmoji as usize], NONE, "the other editor's change must survive");
+        assert_eq!(t[Action::SearchOpen as usize], NONE);
+        unsafe { std::env::remove_var("WINRUST_SHORTCUTS") };
+        let _ = std::fs::remove_file(&f);
+    }
+
+    #[test]
+    fn concurrent_sets_from_two_threads_keep_both_bindings() {
+        // #2612: two writers reading the same file and replacing it in turn used to lose the first one's
+        // binding; the cross-process lock in `save` must keep both.
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let f = std::env::temp_dir().join(format!("winrust-shortcuts-concurrent-{}-{}.txt", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let _ = std::fs::remove_file(&f);
+        unsafe { std::env::set_var("WINRUST_SHORTCUTS", &f) };
+        super::store::reload();
+        let (a, b) = (Action::SearchOpen, Action::BarEmoji);
+        let mut handles = Vec::new();
+        for action in [a, b] {
+            handles.push(std::thread::spawn(move || super::store::set(action, NONE)));
+        }
+        for h in handles {
+            h.join().unwrap().unwrap();
+        }
+        let t = parse_table(&std::fs::read_to_string(&f).unwrap());
+        assert_eq!(t[a as usize], NONE, "first writer's binding must survive");
+        assert_eq!(t[b as usize], NONE, "second writer's binding must survive");
+        unsafe { std::env::remove_var("WINRUST_SHORTCUTS") };
+        let _ = std::fs::remove_file(&f);
     }
 }

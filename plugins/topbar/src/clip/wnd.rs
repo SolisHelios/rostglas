@@ -1,10 +1,19 @@
 //! Snipping overlay window procedure.
 
+use std::cell::Cell;
 use super::*;
 use super::actions::*;
 use super::draw::sel_bounds;
 use super::input::*;
 use super::paint_view::paint;
+
+thread_local! {
+    static RBTN_CANCEL: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(super) fn rbtn_cancel_armed() -> bool {
+    RBTN_CANCEL.get()
+}
 
 unsafe fn pin_selection(hw: HWND) {
     // Leave focused text fields, modal dialogs and in-progress gestures alone.
@@ -35,7 +44,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             let done = ST.with_borrow_mut(|slot| {
                 let Some(s) = slot.as_mut() else { return true };
                 let pad = (4.0 * s.scale).round() as i32;
-                let top_slide = (26.0 * s.scale).round() as i32;
+                let (top_pad, top_slide) = ((4.0 * s.top_scale).round() as i32, (26.0 * s.top_scale).round() as i32);
                 let sel_slide = (12.0 * s.scale).round() as i32;
 
                 let top_done = s.open_at.elapsed().as_secs_f32() * 1000.0 >= TOP_ANIM_MS;
@@ -62,7 +71,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
 
                 if !top_done || mode_active || video_active || top_press_active {
                     let b = s.top_bar.bar;
-                    dirty[0] = Some(RECT { left: b.left - pad, top: (b.top - top_slide).max(0), right: b.right + pad, bottom: b.bottom + pad });
+                    dirty[0] = Some(RECT { left: b.left - top_pad, top: (b.top - top_slide).max(0), right: b.right + top_pad, bottom: b.bottom + top_pad });
                 }
                 if (!sel_done || tool_active || sel_press_active)
                     && let Some(sel) = s.sel
@@ -98,17 +107,71 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         WM_LBUTTONDOWN => on_lbutton_down(hw, lp),
         WM_MOUSEMOVE => on_mouse_move(hw, wp, lp),
         WM_LBUTTONUP => on_lbutton_up(hw),
+        // Destroy on button-up so the release cannot reach a context menu behind the overlay.
         WM_RBUTTONDOWN => {
-            DestroyWindow(hw);
+            let closed = ST.with_borrow_mut(|slot| {
+                let Some(s) = slot.as_mut() else { return false };
+                if s.upload_menu {
+                    s.upload_menu = false;
+                    s.hover_expiry = None;
+                    true
+                } else {
+                    false
+                }
+            });
+            if closed {
+                InvalidateRect(hw, null(), 0);
+            } else {
+                RBTN_CANCEL.set(true);
+                if GetCapture() != hw { SetCapture(hw); }
+            }
+            0
+        }
+        WM_RBUTTONUP => {
+            if RBTN_CANCEL.replace(false) {
+                if GetCapture() == hw { ReleaseCapture(); }
+                DestroyWindow(hw);
+            }
+            0
+        }
+        WM_CAPTURECHANGED => {
+            if lp as HWND != hw { RBTN_CANCEL.set(false); }
+            0
+        }
+        WM_CHAR => {
+            text_tool::on_char(hw, wp);
             0
         }
         WM_KEYDOWN => {
             let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
             let shift = GetKeyState(VK_SHIFT as i32) < 0;
             let alt = GetKeyState(VK_MENU as i32) < 0;
-            let (video, selected) = ST.with_borrow(|slot| slot.as_ref().map_or((false, false), |s| (s.video, s.sel.is_some())));
+            let (video, selected, editing_text) = ST.with_borrow(|slot| {
+                slot.as_ref().map_or((false, false, false), |s| (s.video, s.sel.is_some(), text_tool::active(s)))
+            });
+            if editing_text {
+                if wp == VK_ESCAPE as usize {
+                    ST.with_borrow_mut(|slot| if let Some(s) = slot.as_mut() { text_tool::cancel(s); });
+                    InvalidateRect(hw, null(), 0);
+                } else if wp == VK_RETURN as usize {
+                    ST.with_borrow_mut(|slot| if let Some(s) = slot.as_mut() { text_tool::commit(s); });
+                    InvalidateRect(hw, null(), 0);
+                }
+                return 0;
+            }
             if wp == VK_ESCAPE as usize {
-                if selected {
+                let closed = ST.with_borrow_mut(|slot| {
+                    let Some(s) = slot.as_mut() else { return false };
+                    let mut did = menu::dismiss(s);
+                    if s.upload_menu {
+                        s.close_upload();
+                        did = true;
+                    }
+                    did
+                });
+                if closed {
+                    InvalidateRect(hw, null(), 0);
+                } else if selected {
                     handle_sel_action(hw, SelAction::Clear);
                 } else {
                     DestroyWindow(hw);
@@ -125,11 +188,13 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                 history_step(hw, true);
             } else if let Some(action) = capture_key(wp as u16, ctrl, shift, alt, selected) {
                 if action == SelAction::Pin { pin_selection(hw); }
+                else if wp == VK_RETURN as usize && auto_copy_on(video) { complete(hw, CompleteKind::AutoCopy); }
                 else { handle_sel_action(hw, action); }
             }
             0
         }
         WM_DESTROY => {
+            RBTN_CANCEL.set(false);
             modes::listen(null_mut(), 0);
             scroll::clear();
             KillTimer(hw, ANIM_TIMER);
@@ -152,4 +217,20 @@ fn redo_shortcuts_leave_undo_and_modified_keys_alone() {
     assert!(!redo_key(VK_Y, true, true, false));
     assert!(!redo_key(VK_Y, true, false, true));
     assert!(!redo_key(VK_Y, false, false, false));
+}
+
+pub(super) unsafe fn click_upload_menu(hw: HWND, pt: (i32, i32)) -> bool {
+    let menu = ST.with_borrow(|slot| {
+        slot.as_ref().filter(|s| s.upload_menu)
+            .and_then(|s| draw::current_upload_menu(s).map(|m| (m.menu, ui::hit_upload_menu(&m, pt))))
+    });
+    let Some((menu_r, choice)) = menu else { return false };
+    if let Some(e) = choice {
+        ST.with_borrow_mut(|slot| if let Some(s) = slot.as_mut() { s.close_upload(); });
+        actions::complete(hw, actions::CompleteKind::Upload(e));
+    } else if !menu_r.contains(pt) {
+        ST.with_borrow_mut(|slot| if let Some(s) = slot.as_mut() { s.close_upload(); });
+        InvalidateRect(hw, null(), 0);
+    }
+    true
 }

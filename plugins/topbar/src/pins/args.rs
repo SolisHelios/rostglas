@@ -2,9 +2,25 @@
 
 use super::*;
 
+/// Steam's store window belongs to its CEF helper. Only the client can start a fresh session.
+fn steam_client(exe: &str, is_file: impl FnOnce(&str) -> bool) -> Option<String> {
+    let helper = exe.strip_suffix(r"\steamwebhelper.exe")?;
+    let (root, _) = helper.rsplit_once(r"\bin\cef\")?;
+    let client = format!(r"{root}\steam.exe");
+    is_file(&client).then_some(client)
+}
+
+pub(crate) unsafe fn pin_window(pid: u32, exe: &str) {
+    if let Some(client) = steam_client(exe, |p| std::path::Path::new(p).is_file()) {
+        pin_exe(&client, "");
+    } else {
+        pin_exe(exe, &proc_args(pid, exe));
+    }
+}
+
 /// What a running process was started with, minus the exe (e.g. `--profile-directory="Profile 2"`) and minus the document
-/// it opened: a pin starts the app.
-pub(crate) fn proc_args(pid: u32, exe: &str) -> String {
+/// or link it opened: a pin starts the app.
+fn proc_args(pid: u32, exe: &str) -> String {
     if pid == 0 {
         return String::new();
     }
@@ -25,6 +41,8 @@ fn after_exe<'a>(cl: &'a str, exe: &str) -> &'a str {
 }
 
 /// `args` without the files opened from Explorer. A script or a console stays: `mmc.exe C:\...\services.msc` is the app.
+/// Windows hands a browser its link (or file) last, after a switch: `--single-argument` for Chrome and Edge, where the rest
+/// of the line is that one argument, `-osint -url` for Firefox. An address without them stays, `--app=https://...` is the app.
 fn without_document(args: &str, is_file: impl Fn(&str) -> bool) -> String {
     const PROGRAMS: [&str; 12] = ["msc", "jar", "py", "pyw", "ahk", "vbs", "js", "ps1", "cmd", "bat", "hta", "lua"];
     let document = |a: &str| {
@@ -41,6 +59,9 @@ fn without_document(args: &str, is_file: impl Fn(&str) -> bool) -> String {
         }
         if (c == ' ' && !quoted) || i == args.len() {
             let a = &args[start..i];
+            if a == "--single-argument" || (a == "-osint" && args[i..].starts_with(" -url ")) {
+                break;
+            }
             if !a.is_empty() && !document(a.trim_matches('"')) {
                 out.push_str(if out.is_empty() { "" } else { " " });
                 out.push_str(a);
@@ -56,6 +77,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn steam_window_pins_the_installed_client() {
+        let helper = r"d:\games\bin\cef\cef.win64\steamwebhelper.exe";
+        let client = r"d:\games\steam.exe";
+        assert_eq!(steam_client(helper, |p| p == client).as_deref(), Some(client));
+        assert_eq!(steam_client(helper, |_| false), None);
+        assert_eq!(steam_client(r"d:\games\steamapps\common\game\steamwebhelper.exe", |_| true), None);
+        assert_eq!(steam_client(r"d:\games\bin\cef\cef.win64\other.exe", |_| true), None);
+    }
+
+    #[test]
     fn a_pin_leaves_the_opened_document_out() {
         let there = |p: &str| !p.ends_with(" /s"); // no file has that name
         assert_eq!(without_document(r#""C:\My files\a b.txt""#, there), "");
@@ -64,6 +95,20 @@ mod tests {
         assert_eq!(without_document(r#"--profile-directory="Profile 2""#, there), r#"--profile-directory="Profile 2""#);
         assert_eq!(without_document(r"C:\Windows\system32\services.msc /s", there), r"C:\Windows\system32\services.msc /s");
         assert_eq!(without_document(r"C:\gone.txt", |_| false), r"C:\gone.txt");
+    }
+
+    #[test]
+    fn a_pin_leaves_the_link_a_browser_was_opened_with_out() {
+        let args = |a: &str| without_document(a, |_| false);
+        // Chrome and Edge, with a link and with a document (its path comes without quotes), then Firefox
+        assert_eq!(args("--single-argument https://example.org/a?b=1"), "");
+        assert_eq!(args(r"--single-argument C:\My files\a b.pdf"), "");
+        assert_eq!(args(r#"--profile-directory="Profile 2" --single-argument https://example.org/"#), r#"--profile-directory="Profile 2""#);
+        assert_eq!(args(r#"-osint -url "https://example.org/""#), "");
+        // an address that came any other way may be what makes it this app
+        for kept in ["--app=https://example.org/", "--kiosk https://example.org/", "--profile-directory=Default --app-id=abc", "https://example.org/", "-url https://example.org/"] {
+            assert_eq!(args(kept), kept);
+        }
     }
 
     #[test]

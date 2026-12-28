@@ -80,6 +80,7 @@ pub(crate) fn stretch(mut pt: POINT, m: RECT, reach: i32, outside: impl Fn(POINT
 }
 
 /// `edge_rule` for a window: only a resizable window that is not maximized snaps.
+#[cfg(test)]
 pub(crate) fn decide(pt: POINT, m: RECT, a: RECT, resizable: bool, maximized: bool) -> Option<(Edge, RECT)> {
     if !resizable || maximized {
         return None;
@@ -106,9 +107,13 @@ pub(crate) fn inner_edge(pt: POINT, m: RECT, band: i32, rested: bool, on_monitor
     }
 }
 
-/// Is the window being resized (not moved)? A resize leaves a side edge and a top or bottom edge where they were; a move
-/// to a monitor with another scale changes the size too, but moves all four. `from`: the rectangle when the drag started.
+/// Is the window being resized (not moved)? A resize usually leaves a side edge and a top or bottom edge where they were; a move
+/// to a monitor with another scale changes the size too, but can move all four. `from`: the rectangle when the drag started.
 pub(crate) fn resized(from: Rt, now: Rt) -> bool {
+    // Stretching to the work area's height can move both top and bottom outward while the sides stay put.
+    if from.0 == now.0 && from.2 == now.2 && now.1 < from.1 && now.3 > from.3 {
+        return true;
+    }
     (from.2 - from.0, from.3 - from.1) != (now.2 - now.0, now.3 - now.1) && (from.0 == now.0 || from.2 == now.2) && (from.1 == now.1 || from.3 == now.3)
 }
 
@@ -120,6 +125,8 @@ pub(crate) const CAP_MS: u64 = 120_000;
 /// The preview sits this far inside the target, like Windows'.
 pub(crate) const INSET: i32 = 8;
 const TICK_MS: u32 = 16;
+/// Slower liveness poll when neither drag-snap nor auto-tiling can show a preview during this drag.
+const LIVENESS_TICK_MS: u32 = 250;
 const TIMER: usize = 1;
 /// Snap groups are read again once the dropped window has arrived.
 const ARRIVED: usize = 2;
@@ -190,11 +197,15 @@ pub(crate) fn check_drag(
 }
 
 
+mod cache;
+mod overlay;
 mod window;
 
-pub(crate) use window::{edge_target, from, moving, refresh_later, start, stop};
+pub(crate) use window::{edge_target, from, invalidate_monitors, moving, refresh_later, start, stop};
 #[cfg(test)]
-use window::{Pmv2, PREVIEW, DRAG, show_at};
+use overlay::{Pmv2, PREVIEW, show_at};
+#[cfg(test)]
+use window::DRAG;
 
 #[cfg(test)]
 mod tests {
@@ -443,6 +454,9 @@ mod tests {
         assert!(resized(from, (100, 100, 1910, 700))); // right edge
         assert!(resized(from, (5, 100, 900, 700))); // left edge
         assert!(resized(from, (5, 40, 900, 700))); // top left corner
+        assert!(resized(from, (100, 0, 900, 1040))); // stretched to the work area, both vertical bounds changed
+        assert!(!resized(from, (100, 0, 900, 600))); // moved straight up by the title bar
+        assert!(!resized(from, (100, -1080, 900, -330))); // moved to a monitor above, only the height scaled
         assert!(!resized(from, from));
         assert!(!resized(from, (1500, 100, 2300, 700))); // moved along a row
         assert!(!resized(from, (3000, 160, 3640, 640))); // moved to a monitor with a smaller scale

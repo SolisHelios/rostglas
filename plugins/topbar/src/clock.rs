@@ -40,6 +40,7 @@ pub(super) fn toggle_seconds() {
     let show = !SHOW_SECONDS.get();
     if winrust_common::reg::set_dword(ADVANCED, SECONDS, u32::from(show)) {
         SHOW_SECONDS.set(show);
+        clear_clock_prefs();
         unsafe { repaint_if_changed(BAR.load(Relaxed) as HWND, true) };
     }
 }
@@ -62,11 +63,13 @@ pub(super) fn clear_clock_date() { CLOCK_DATE.with_borrow_mut(|last| *last = Non
 /// Time and date of a SYSTEMTIME; `h24` formats the time as HH:mm, whatever the locale's short time looks like.
 /// `secs` adds the seconds for either bar style.
 pub(super) unsafe fn clock_texts_for(t: &SYSTEMTIME, locale: u32, h24: bool, secs: bool) -> (String, String) {
-    let time = if h24 {
-        if secs { format!("{:02}:{:02}:{:02}", t.wHour, t.wMinute, t.wSecond) } else { format!("{:02}:{:02}", t.wHour, t.wMinute) }
+    let time = if !secs {
+        short_time_for(t, locale, h24)
+    } else if h24 {
+        format!("{:02}:{:02}:{:02}", t.wHour, t.wMinute, t.wSecond)
     } else {
         let mut a = [0u16; 40];
-        let n = GetTimeFormatW(locale, if secs { 0 } else { 2 }, t, null(), a.as_mut_ptr(), 40).max(1) as usize - 1; // TIME_NOSECONDS
+        let n = GetTimeFormatW(locale, 0, t, null(), a.as_mut_ptr(), 40).max(1) as usize - 1;
         String::from_utf16_lossy(&a[..n])
     };
     let date = CLOCK_DATE.with_borrow_mut(|last| {
@@ -124,12 +127,17 @@ pub(super) fn clock_offset_of(s: &str) -> Option<i32> {
     (-12..=14).contains(&n).then_some(n)
 }
 
-/// (fixed UTC offset in hours, forced 24-hour setting), re-read at most once a second so the files can be edited live.
+/// Invalidates the cached clock preferences so `clock_prefs()` re-reads immediately on settings/style changes.
+pub(super) fn clear_clock_prefs() {
+    CLOCK_CFG.with(|c| c.set((u64::MAX, c.get().1)));
+}
+
+/// (fixed UTC offset in hours, forced 24-hour setting), re-read at most every 10 s (or on WM_SETTINGCHANGE/style reload).
 pub(super) fn clock_prefs() -> (Option<i32>, Option<bool>) {
-    let sec = unsafe { GetTickCount64() / 1000 };
+    let slot = unsafe { GetTickCount64() / 10_000 };
     CLOCK_CFG.with(|c| {
         let (at, v) = c.get();
-        if at == sec {
+        if at == slot {
             return v;
         }
         SHOW_SECONDS.set(winrust_common::reg::get_dword(ADVANCED, SECONDS) == Some(1)); // Windows' settings switch it as well
@@ -141,9 +149,33 @@ pub(super) fn clock_prefs() -> (Option<i32>, Option<bool>) {
             _ => Some(true),
         };
         let v = (off, h24);
-        c.set((sec, v));
+        c.set((slot, v));
         v
     })
+}
+
+/// Formats a time without seconds using either 24-hour `HH:mm` or `locale`'s short time format.
+pub(crate) unsafe fn short_time_for(t: &SYSTEMTIME, locale: u32, h24: bool) -> String {
+    if h24 {
+        format!("{:02}:{:02}", t.wHour, t.wMinute)
+    } else {
+        let mut a = [0u16; 40];
+        let n = GetTimeFormatW(locale, 2, t, null(), a.as_mut_ptr(), 40).max(1) as usize - 1; // TIME_NOSECONDS
+        String::from_utf16_lossy(&a[..n])
+    }
+}
+
+/// Formats `t` as a localized short time honoring the user's taskbar 24-hour preference.
+pub(crate) fn short_time(t: &SYSTEMTIME) -> String {
+    let (off, h24) = clock_prefs();
+    unsafe { short_time_for(t, 0x0400, h24.unwrap_or(off.is_some())) }
+}
+
+/// Returns the current local time formatted as localized short time (no seconds).
+pub(crate) fn short_time_now() -> String {
+    let mut t: SYSTEMTIME = unsafe { zeroed() };
+    unsafe { GetLocalTime(&mut t) };
+    short_time(&t)
 }
 
 /// The time the bar shows: the system's local time, or UTC shifted by clock-offset.txt when that file sets one.
@@ -209,9 +241,11 @@ pub(super) unsafe fn refresh_discord() {
     let mut now = Vec::new();
     if opt(Opt::NoDiscordCount) == 0 {
         BTNS.with_borrow(|b| for &w in b.iter().flat_map(|b| &b.wins) {
-            let title = win_title(w);
-            if title.starts_with('(') && discord::is_discord(&exe_of(w)) {
-                if let Some(n) = discord::title_count(&title).filter(|&n| n > 0) { now.push((w, n)); }
+            if discord::is_discord(&exe_of(w)) {
+                let title = win_title(w);
+                if title.starts_with('(') {
+                    if let Some(n) = discord::title_count(&title).filter(|&n| n > 0) { now.push((w, n)); }
+                }
             }
         });
     }

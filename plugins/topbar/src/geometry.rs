@@ -170,29 +170,45 @@ pub(super) fn lang_slot() -> i32 {
     if opt(Opt::NoLang) != 0 {
         return 0;
     }
-    // A single CJK layout indicator needs less room than a three-letter tag.
-    if !vert() && !has_icon() && LANG_LABEL.with_borrow(|s| s.chars().count() == 1) { 28 } else { SYS_LANG }
+    tray_grid::metrics().lang
 }
 
 /// The network icon's slot, 0 when it is hidden (topbar-no-network.txt).
 pub(super) fn net_slot() -> i32 {
-    if opt(Opt::NoNet) != 0 { 0 } else { SYS_WIFI }
+    if opt(Opt::NoNet) != 0 { 0 } else { tray_grid::metrics().wifi }
 }
 
 /// The sound icon's slot, 0 when it is hidden (topbar-no-sound.txt).
 pub(super) fn vol_slot() -> i32 {
-    if opt(Opt::NoSound) != 0 { 0 } else { SYS_VOL }
+    if opt(Opt::NoSound) != 0 { 0 } else { tray_grid::metrics().vol }
+}
+
+/// The PC battery slot (icon + percentage), 0 when no battery is present.
+pub(super) fn bat_slot() -> i32 {
+    if BAT.get().0 >= 0 { tray_grid::metrics().bat } else { 0 }
+}
+
+/// One connected device's battery slot (icon + percentage).
+pub(super) fn dev_slot() -> i32 {
+    tray_grid::metrics().dev
 }
 
 /// The width of the right group: exactly what paint() draws at those offsets. A wider slot was a hole between the
 /// volume icon and the clock (and a click on empty space opened the battery panel).
 pub(super) fn sys_w() -> i32 {
-    if mac_dock() {
+    if !tray_grid::active() {
         return unsafe { mac::status().0.w }; // the Oxid dock lays the group out by its symbols' ink
     }
-    let devs = if vert() { 0 } else { SYS_DEV * devbat::list().len() as i32 }; // the side bar is too narrow for them
-    let pill = net_slot() + vol_slot() + devs + if BAT.get().0 >= 0 { SYS_BAT } else { 0 };
-    sc(lang_slot() + if pill > 0 { pill + SYS_END } else { 0 })
+    let g = tray_grid::metrics();
+    let total = g.sys_logical_width(
+        opt(Opt::NoLang) == 0,
+        opt(Opt::NoNet) == 0,
+        opt(Opt::NoSound) == 0,
+        BAT.get().0 >= 0,
+        devbat::list().len(),
+        vert(),
+    );
+    sc(total)
 }
 
 /// Width and height of `s` in the font `f` of `dc`.
@@ -201,11 +217,14 @@ pub(super) unsafe fn text_size(dc: HDC, f: HFONT, s: &str) -> (i32, i32) {
     winrust_common::dwrite::measure_text(dc, s, 0, DT_SINGLELINE | DT_NOPREFIX)
 }
 
-/// The clock cell: the wider of the time and the date in the bar's own fonts (the ones it paints them with), with the
-/// same air on both sides, so a narrow clock ("9:05") and a wide date sit the same in it.
+/// The clock cell: along a horizontal bar, the wider of the time and the date in the bar's own fonts (with equal air on
+/// both sides); along a vertical side bar, the stacked clock height.
 pub(super) fn clock_w() -> i32 {
     if opt(Opt::NoClock) != 0 || second::hides().clock {
         return 0;
+    }
+    if vert() {
+        return paint::vert_clock_h();
     }
     clock_width_for(mac_dock())
 }

@@ -38,23 +38,19 @@ fn page_file_is_found_on_its_own_disk() {
     assert!(!page_file_on(&[], "C:"));
 }
 
-fn open_device(path: &str) -> Option<winapi::um::winnt::HANDLE> {
+pub(super) fn open_device(path: &str) -> Option<winapi::um::winnt::HANDLE> {
     let h = unsafe { CreateFileW(wide(path).as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, null_mut(), OPEN_EXISTING, 0, null_mut()) };
     (h != INVALID_HANDLE_VALUE).then_some(h)
 }
 
-fn ioctl(h: winapi::um::winnt::HANDLE, code: u32, input: &[u8], out: &mut [u8]) -> bool {
+pub(super) fn ioctl(h: winapi::um::winnt::HANDLE, code: u32, input: &[u8], out: &mut [u8]) -> bool {
     let mut ret = 0u32;
     unsafe { DeviceIoControl(h, code, input.as_ptr() as *mut _, input.len() as u32, out.as_mut_ptr() as *mut _, out.len() as u32, &mut ret, null_mut()) != 0 }
 }
 
-fn cstr_at(buf: &[u8], off: u32) -> String {
-    if off == 0 || off as usize >= buf.len() {
-        return String::new();
-    }
-    let s = &buf[off as usize..];
-    let n = s.iter().position(|&b| b == 0).unwrap_or(s.len());
-    String::from_utf8_lossy(&s[..n]).trim().to_string()
+/// Queries the raw vendor + product model string for physical disk `number` via `winrust_common::storage`.
+pub(super) fn query_disk_model(number: u32) -> String {
+    winrust_common::storage::probe_physical_disk(number).ok().and_then(|p| p.model).unwrap_or_default()
 }
 
 /// Размер форматированных томов по буквам вида «C: D:», байт.
@@ -76,48 +72,31 @@ pub fn volumes_total(letters: &str) -> u64 {
 /// Сведения о системном диске (на котором лежит C:).
 #[cfg(test)] // the app asks per disk number (disk_info_for); the hardware test checks C:
 pub fn disk_info() -> DiskInfo {
-    let mut number = 0;
-    if let Some(v) = open_device(r"\\.\C:") {
-        let mut out = [0u8; 64];
-        if ioctl(v, 0x0056_0000 /*IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS*/, &[], &mut out) {
-            number = u32::from_le_bytes([out[8], out[9], out[10], out[11]]);
-        }
-        unsafe { CloseHandle(v) };
-    }
+    let number = winrust_common::storage::volume_physical_disks('C').ok().and_then(|v| v.first().copied()).unwrap_or(0);
     disk_info_for(number)
 }
 
 /// Модель, тип (SSD/HDD), шина и ёмкость физического диска по его номеру.
 pub fn disk_info_for(number: u32) -> DiskInfo {
+    let formatted = super::drivepool::disk_formatted_bytes(number, &super::drivepool::enumerate_fixed_volumes());
+    disk_info_for_formatted(number, Some(formatted))
+}
+
+/// Same as `disk_info_for`, reusing an already-discovered per-disk formatted byte count when available.
+pub fn disk_info_for_formatted(number: u32, formatted: Option<u64>) -> DiskInfo {
+    use winrust_common::storage::{MediaKind, bus_name, probe_physical_disk};
     let mut d = DiskInfo { number, ..Default::default() };
+    if let Ok(profile) = probe_physical_disk(number) {
+        d.model = profile.model.unwrap_or_default();
+        d.bus = profile.bus_type.map(bus_name).unwrap_or("").into();
+        d.kind = match profile.media {
+            MediaKind::Hdd => "HDD",
+            MediaKind::Ssd | MediaKind::Nvme => "SSD",
+            MediaKind::UnknownConservative => "",
+        }
+        .into();
+    }
     if let Some(h) = open_device(&format!(r"\\.\PhysicalDrive{}", d.number)) {
-        // STORAGE_PROPERTY_QUERY { PropertyId, QueryType(0 = StandardQuery), 1 байт параметров }
-        let query = |prop: u32| -> Vec<u8> {
-            let mut q = [0u8; 12];
-            q[..4].copy_from_slice(&prop.to_le_bytes());
-            let mut out = vec![0u8; 1024];
-            if ioctl(h, 0x002D_1400 /*IOCTL_STORAGE_QUERY_PROPERTY*/, &q, &mut out) { out } else { vec![] }
-        };
-        let dev = query(0); // StorageDeviceProperty
-        if dev.len() >= 36 {
-            let off = |o: usize| u32::from_le_bytes([dev[o], dev[o + 1], dev[o + 2], dev[o + 3]]);
-            let (vendor, product) = (cstr_at(&dev, off(12)), cstr_at(&dev, off(16)));
-            d.model = if vendor.is_empty() || product.to_lowercase().starts_with(&vendor.to_lowercase()) { product } else { format!("{vendor} {product}") };
-            d.bus = match off(28) {
-                17 => "NVMe",
-                11 => "SATA",
-                7 => "USB",
-                8 => "RAID",
-                3 => "ATA",
-                1 => "SCSI",
-                _ => "",
-            }
-            .into();
-        }
-        let seek = query(7); // StorageDeviceSeekPenaltyProperty
-        if seek.len() >= 9 {
-            d.kind = if seek[8] == 0 { "SSD" } else { "HDD" }.into();
-        }
         // DISK_GEOMETRY_EX: 24 байта геометрии, затем DiskSize (i64) — размер диска без повышенных прав
         let mut geo = [0u8; 128];
         if ioctl(h, 0x0007_00A0 /*IOCTL_DISK_GET_DRIVE_GEOMETRY_EX*/, &[], &mut geo) {
@@ -125,17 +104,6 @@ pub fn disk_info_for(number: u32) -> DiskInfo {
         }
         unsafe { CloseHandle(h) };
     }
-    let (mut free, mut total, mut total_free) = (0u64, 0u64, 0u64);
-    unsafe {
-        use winapi::shared::ntdef::ULARGE_INTEGER;
-        let (mut a, mut b, mut c): (ULARGE_INTEGER, ULARGE_INTEGER, ULARGE_INTEGER) = (std::mem::zeroed(), std::mem::zeroed(), std::mem::zeroed());
-        if GetDiskFreeSpaceExW(wide(r"C:\").as_ptr(), &mut a, &mut b, &mut c) != 0 {
-            free = *a.QuadPart();
-            total = *b.QuadPart();
-            total_free = *c.QuadPart();
-        }
-    }
-    let _ = (free, total_free);
-    d.formatted = total;
+    d.formatted = formatted.unwrap_or(0);
     d
 }
