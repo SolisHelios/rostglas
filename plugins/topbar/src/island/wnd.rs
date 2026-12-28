@@ -252,6 +252,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 Some((r, Btn::App(i))) => mixer::press(h, i, &r, x),
                 Some((_, Btn::File(i))) => files::copy(h, i),
                 Some((_, Btn::Unfile(i))) => files::remove(i),
+                Some((_, Btn::Phone(i))) => files::phone::send(i),
                 Some((_, Btn::Critter)) => critter_click(),
                 Some((_, Btn::Ram)) => ram::toggle(),
                 Some((_, Btn::Program(_))) => {}

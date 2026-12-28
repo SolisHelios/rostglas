@@ -2,11 +2,13 @@
 //! `%APPDATA%\topbar-island-files.txt`. Dropped on the island; a click on a row puts the file on the clipboard,
 //! its x forgets it. A closed pill names how many there are. With the pointer on the open island Ctrl+V parks the files
 //! on the clipboard and Ctrl+C over a row is the click (files/clip.rs).
+//! With a folder for the phone named, each row has a button that copies its file there (files/phone.rs).
 
 use super::*;
 use std::io::Read;
 
 mod clip;
+pub(super) mod phone;
 pub(crate) use clip::clip_key;
 pub(super) use clip::{copy, message};
 
@@ -173,12 +175,14 @@ pub(super) unsafe fn badge(dc: HDC, x: i32, mid: i32, n: usize, fonts: &Fonts, i
 }
 
 /// The rows that fit whole into `h`, under `above` volume rows which start as `mixer::slots` has them under `top`:
-/// each row left of its x, and the x.
-pub(super) fn slots(w: i32, top: i32, h: i32, above: usize, rows: usize) -> Vec<(RECT, Btn)> {
+/// each row left of its x, and the x. With `phone` its button for the phone stands between them.
+pub(super) fn slots(w: i32, top: i32, h: i32, above: usize, rows: usize, phone: bool) -> Vec<(RECT, Btn)> {
     let top = top + above as i32 * sc(mixer::ROW_H as i32);
     mixer::slots(w, top, h, rows).into_iter().enumerate().flat_map(|(i, (r, _))| {
         let x = r.right - sc(26);
-        [(RECT { right: x, ..r }, Btn::File(i)), (RECT { left: x, ..r }, Btn::Unfile(i))]
+        let p = if phone { x - sc(26) } else { x };
+        let button = phone.then_some((RECT { left: p, right: x, ..r }, Btn::Phone(i)));
+        [Some((RECT { right: p, ..r }, Btn::File(i))), button, Some((RECT { left: x, ..r }, Btn::Unfile(i)))].into_iter().flatten()
     }).collect()
 }
 
@@ -191,18 +195,23 @@ fn ending(name: &str) -> usize {
     name.rfind('.').filter(|&i| i > 0 && name.len() - i <= 8).unwrap_or(name.len())
 }
 
-/// A row's name (grey once the original is not there), or its x.
+/// A row's name (grey once the original is not there), its button for the phone, or its x. The caller has the symbol
+/// font selected.
 pub(super) unsafe fn paint(dc: HDC, r: RECT, p: &Parked, b: Btn, hot: bool, font: HFONT, [bg, white, dim]: [u32; 3]) {
     let x = matches!(b, Btn::Unfile(_));
     if hot {
         round_fill(dc, r, mix(bg, white, 0.11), (r.bottom - r.top) as f32);
+    }
+    let ink = if p.gone { mix(bg, white, 0.4) } else { white };
+    if matches!(b, Btn::Phone(_)) {
+        text(dc, G_PHONE, r, ink, DT_CENTER);
+        return;
     }
     SelectObject(dc, font);
     if x {
         text(dc, "×", r, if hot { white } else { dim }, DT_CENTER);
         return;
     }
-    let ink = if p.gone { mix(bg, white, 0.4) } else { white };
     let at = RECT { left: r.left + sc(6), right: r.right - sc(6), ..r };
     let name = name(&p.path);
     let (stem, end) = name.split_at(ending(name));
@@ -244,7 +253,7 @@ fn gone(path: &str) -> bool {
 pub(super) fn tick(on_it: bool, hot: Option<Btn>) {
     let open = ST.with_borrow(|s| s.hover || s.pinned);
     let row = match hot {
-        Some(Btn::File(i) | Btn::Unfile(i)) => LIST.with_borrow(|l| l.get(i).filter(|p| !p.gone).map(|_| i)),
+        Some(Btn::File(i) | Btn::Phone(i) | Btn::Unfile(i)) => LIST.with_borrow(|l| l.get(i).filter(|p| !p.gone).map(|_| i)),
         _ => None,
     };
     clip::leave(open && on_it, row);
@@ -253,6 +262,7 @@ pub(super) fn tick(on_it: bool, hot: Option<Btn>) {
     }
     let paths: Vec<String> = LIST.with_borrow(|l| l.iter().map(|p| p.path.clone()).collect());
     crate::shared::spawn_one(&LOOKING, move || {
+        phone::look(); // first: a path on a network drive may take long below
         let missing = paths.into_iter().filter(|p| gone(p)).collect::<Vec<_>>();
         *MISSING.lock().unwrap() = Some(missing);
         unsafe { PostMessageW(HWND_ISL.load(Relaxed) as HWND, WM_FILES, 0, 0) };
@@ -320,13 +330,18 @@ mod tests {
         let (w, bh) = (sc(EXPANDED.0 as i32), sc(EXPANDED.1 as i32));
         let top = bh + sc(mixer::BLOCK_H as i32);
         let h = sc((EXPANDED.1 + mixer::BLOCK_H + mixer::ROWS_H + ROWS_H) as i32);
-        let rows = slots(w, top, h, 4, MAX);
+        let rows = slots(w, top, h, 4, MAX, false);
         assert_eq!(rows.len(), 2 * MAX);
+        let with_phone = slots(w, top, h, 4, MAX, true);
+        assert_eq!(with_phone.len(), 3 * MAX);
         let volume = mixer::slots(w, top, h, 4);
         assert!(rows.iter().all(|(r, _)| r.left >= 0 && r.right <= w && r.top >= volume[3].0.bottom && r.bottom <= h && r.left < r.right));
-        for (i, (a, _)) in rows.iter().enumerate() {
-            for (c, _) in &rows[i + 1..] {
-                assert!(a.right <= c.left || c.right <= a.left || a.bottom <= c.top || c.bottom <= a.top);
+        for rows in [&rows, &with_phone] {
+            for (i, (a, _)) in rows.iter().enumerate() {
+                assert!(a.left < a.right);
+                for (c, _) in &rows[i + 1..] {
+                    assert!(a.right <= c.left || c.right <= a.left || a.bottom <= c.top || c.bottom <= a.top);
+                }
             }
         }
     }

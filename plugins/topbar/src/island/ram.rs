@@ -64,7 +64,7 @@ pub(super) fn count(others: usize) -> usize {
 pub(super) fn under(w: i32, top: i32, h: i32) -> Vec<(RECT, Btn)> {
     if !open() {
         let apps = mixer::count();
-        return mixer::slots(w, top, h, apps).into_iter().chain(files::slots(w, top, h, apps, files::count())).collect();
+        return mixer::slots(w, top, h, apps).into_iter().chain(files::slots(w, top, h, apps, files::count(), files::phone::ready())).collect();
     }
     let closable: Vec<bool> = SHOWN.with_borrow(|v| v.iter().map(|p| p.closable).collect());
     slots(w, top, h, &closable)
