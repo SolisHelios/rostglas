@@ -1,0 +1,25 @@
+# Wegwerf-Probe „Glas-Titelbalken“ (probe/balken), gehört nicht zum Produkt.
+name: probe-balken
+on:
+  push:
+    branches: [probe-balken]
+
+permissions:
+  contents: read
+
+jobs:
+  balken:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: probe/balken
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: balken
+          path: probe/balken/target/release/balken.exe
+          if-no-files-found: error
