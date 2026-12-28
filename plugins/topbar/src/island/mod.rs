@@ -33,6 +33,7 @@ mod mixer;
 mod privacy;
 mod quota;
 mod screens;
+mod server;
 mod surface;
 mod tick;
 mod wnd;
