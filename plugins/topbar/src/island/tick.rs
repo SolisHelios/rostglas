@@ -133,7 +133,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             tw += files::ROOM;
         }
         if size == Size::Hud && s.hud.as_ref().is_some_and(|h| h.glyph == G_RAM) {
-            tw *= 1.6; // the program and its memory, not cut off
+            tw = (tw * 1.6).min(glass::largest().0); // the program and its memory, not cut off
         }
         if size == Size::Expanded {
             th += mixer::BLOCK_H + ram::count(mixer::count() + files::count()) as f32 * mixer::ROW_H;

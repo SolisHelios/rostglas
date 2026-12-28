@@ -421,6 +421,12 @@ mod tests {
     }
 
     #[test]
+    fn the_clock_loses_only_its_seconds() {
+        let times = ["20:15:30", "8:15:30 PM", "20:15", "8:15 PM"].map(without_seconds);
+        assert_eq!(times, ["20:15", "8:15 PM", "20:15", "8:15 PM"]);
+    }
+
+    #[test]
     fn sweat_drops_take_only_empty_cells_and_give_way_to_asking_and_done() {
         use crate::agent::sessions::Mood;
         use super::critter::{Act::{At, Dances, Sleeps}, art, drops};

@@ -171,6 +171,8 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             None => {
                 // nothing playing: a big clock beside the buttons
                 let end = btns.iter().filter(|(_, b)| *b != Btn::Date).map(|(r, _)| r.left).min().unwrap_or(w) - sc(6);
+                // a running timer leaves the clock less room: its seconds go before they are cut
+                let time = if text_size(dc, fonts.big, &time).0 > end - sc(16) { without_seconds(&time) } else { time };
                 SelectObject(dc, fonts.big);
                 text(dc, &time, RECT { left: sc(16), top: y(8), right: end, bottom: y(42) }, white, DT_LEFT);
                 // under them: the date and today's next reminder, the battery at the right

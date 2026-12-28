@@ -61,6 +61,13 @@ pub(crate) unsafe fn preview_size(value: u32) {
     update();
 }
 
+/// "20:15:30" as "20:15", "8:15:30 PM" as "8:15 PM"; a time without seconds stays as it is.
+pub(super) fn without_seconds(time: &str) -> String {
+    match time.rfind(':').filter(|_| time.matches(':').count() == 2) {
+        Some(at) => format!("{}{}", &time[..at], time[at + 1..].trim_start_matches(|c: char| c.is_ascii_digit())),
+        None => time.to_string(),
+    }
+}
 pub(super) fn alert_dims(zoom: f32, notched: bool) -> (f32, f32) {
     (HUD.0 * zoom, (HUD.1 + if notched { NOTCH_EXTRA } else { 0.0 }) * zoom)
 }

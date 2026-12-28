@@ -47,7 +47,7 @@ pub(crate) unsafe fn behind_changed() {
 }
 
 /// The largest island in logical px. The screen is copied for this size, so growing needs no copy of its own.
-fn largest() -> (f32, f32) {
+pub(super) fn largest() -> (f32, f32) {
     let zoom = SIZES.iter().map(|&(_, percent)| percent).max().unwrap_or(100) as f32 / 100.0;
     [(COMPACT_ALL.0 + privacy::ROOM + server::ROOM + files::ROOM, COMPACT_ALL.1), (EXPANDED.0, EXPANDED.1 + mixer::BLOCK_H + mixer::ROWS_H + files::ROWS_H), EXPANDED_IDLE, card::TALLEST, alert_dims(zoom, true)]
         .iter()
