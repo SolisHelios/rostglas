@@ -38,13 +38,12 @@ pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
         return found;
     }
     let (w, hh, timer) = ST.with_borrow(|s| (sc(s.w as i32), sc(s.h as i32), s.timer_end != 0));
-    let (has_media, rows) = (media().is_some(), mixer::count());
+    let has_media = media().is_some();
     let (bh, top) = mixer::split(hh, has_media);
     if !has_controls(bh) {
         return None;
     }
-    let parked = files::slots(w, top, hh, rows, files::count());
-    buttons(w, bh, has_media, timer, DATE_W.get()).into_iter().chain(mixer::slots(w, top, hh, rows)).chain(parked).chain(critter::slot(w, bh, hh)).find(|(r, _)| hit(r, x, y))
+    buttons(w, bh, has_media, timer, DATE_W.get()).into_iter().chain(ram::under(w, top, hh)).chain(critter::slot(w, bh, hh)).find(|(r, _)| hit(r, x, y))
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -133,6 +132,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             mixer::tick(t);
             files::tick(open && !asking && hit.is_some(), hot);
             privacy::tick(t);
+            ram::tick(t, !fs);
             if ST.with_borrow(|s| t.saturating_sub(s.last_watch) >= 80) {
                 ST.with_borrow_mut(|s| s.last_watch = t);
                 watch(t);
@@ -198,6 +198,10 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             mixer::take(h);
             0
         }
+        WM_RAM => {
+            ram::take(h);
+            0
+        }
         WM_DROPFILES => {
             files::dropped(wp as HDROP);
             0
@@ -249,6 +253,9 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 Some((_, Btn::File(i))) => files::copy(h, i),
                 Some((_, Btn::Unfile(i))) => files::remove(i),
                 Some((_, Btn::Critter)) => critter_click(),
+                Some((_, Btn::Ram)) => ram::toggle(),
+                Some((_, Btn::Program(_))) => {}
+                Some((_, Btn::Close(i))) => ram::close(i),
                 Some((_, Btn::Shot)) => {
                     // out of the picture first: the screen is copied as it is
                     ST.with_borrow_mut(|s| {
