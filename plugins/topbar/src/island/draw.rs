@@ -144,6 +144,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             Some(Btn::Shot) => Some(t!("Снимок экрана", "Screenshot", ar: "لقطة الشاشة", tw: "截圖", zh: "截图", es: "Captura de pantalla", uk: "Знімок екрана", fr: "Capture d’écran", de: "Bildschirmfoto", tr: "Ekran görüntüsü", pl: "Zrzut ekranu").to_string()),
             Some(Btn::Timer) if timer => Some(t!("+5 мин, правый клик — стоп", "+5 min, right click stops", ar: "+5 دقائق، النقر بزر الماوس الأيمن يوقف", tw: "+5 分鐘，按右鍵停止", zh: "增加 5 分钟，右键停止", es: "+5 min, clic derecho detiene", uk: "+5 хв, права кнопка — стоп", fr: "+5 min, clic droit pour arrêter", de: "+5 Min., Rechtsklick beendet", tr: "+5 dk, sağ tık durdurur", pl: "+5 min, prawy przycisk zatrzymuje").to_string()),
             Some(Btn::Timer) => Some(t!("Таймер: 5 мин", "Timer: 5 min", ar: "المؤقّت: 5 دقائق", tw: "計時器：5 分鐘", zh: "计时 5 分钟", es: "Temporizador: 5 min", uk: "Таймер: 5 хв", fr: "Minuteur : 5 min", de: "Timer: 5 Min.", tr: "Zamanlayıcı: 5 dk", pl: "Minutnik: 5 min").to_string()),
+            Some(Btn::Ram) => Some(t!("Кто занимает память", "Top memory users", de: "Größte RAM-Verbraucher", es: "Lo que más memoria usa", fr: "Les plus gourmands en mémoire", pt: "Quem mais usa memória", uk: "Хто займає пам’ять", pl: "Najwięcej pamięci", zh: "内存占用最多", tw: "記憶體用量最多", ja: "メモリ使用量の多いもの").to_string()),
             _ => None,
         };
         let label = hud.as_ref().filter(|h| h.0 == G_FILE).map(|h| h.1.clone()).or(label);
@@ -204,7 +205,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             critter::block(dc, under, fonts.small, dim, white);
         }
         if has_controls(h) {
-            for (r, b) in btns.iter().chain(&mixer::slots(w, rows_top, full, apps.len())).chain(&files::slots(w, rows_top, full, apps.len(), parked.len())) {
+            for (r, b) in btns.iter().chain(&ram::under(w, rows_top, full)) {
                 let d = (r.bottom - r.top) as f32;
                 // the button under the pointer lights up smoothly instead of snapping on and off
                 let hk = if hot == Some(*b) { hot_f.clamp(0.0, 1.0) } else { 0.0 };
@@ -213,6 +214,12 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                     Btn::Date | Btn::Source => {} // drawn with their lines above
                     Btn::App(i) => mixer::paint(dc, *r, &apps[*i], hot == Some(*b), fonts.small, [bg, white, dim, accent]),
                     Btn::File(i) | Btn::Unfile(i) => files::paint(dc, *r, &parked[*i], *b, hot == Some(*b), fonts.small, [bg, white, dim]),
+                    Btn::Program(_) | Btn::Close(_) => ram::paint(dc, *r, *b, hot == Some(*b), fonts.small, [bg, white, dim, accent]),
+                    Btn::Ram => {
+                        round_fill(dc, *r, if ram::open() { mix(bg, accent, 0.45 + 0.15 * hk) } else { wash(0.11 + 0.11 * hk) }, d);
+                        SelectObject(dc, fonts.small);
+                        text(dc, "RAM", *r, white, DT_CENTER);
+                    }
                     Btn::Seek => {
                         let Some(m) = m.filter(|m| m.len > 0) else { continue };
                         let (cy, th) = ((r.top + r.bottom) / 2, sc((3.0 + 2.0 * hk).round() as i32).max(2));

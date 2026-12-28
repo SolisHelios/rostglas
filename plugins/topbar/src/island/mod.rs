@@ -5,7 +5,7 @@
 //! It opens when the pointer rests on the top edge of the screen over it: the track with its position and
 //! previous / play-pause / next, or the time and date, and four buttons (mute, next sound output, screenshot, timer).
 //! A click keeps it open (a second click lets it go), a right click closes it. Files parked in it (files.rs) show as
-//! rows under the open island. It hides while a fullscreen app runs:
+//! rows under the open island; its RAM button (ram.rs) lists the programs holding the most memory there. It hides while a fullscreen app runs:
 //! only the answer to a key (the volume, the brightness, a lock key) still shows there, and not even that over a game
 //! that owns the screen.
 //!
@@ -32,6 +32,7 @@ mod layout;
 mod mixer;
 mod privacy;
 mod quota;
+mod ram;
 mod screens;
 mod surface;
 mod tick;
@@ -83,6 +84,7 @@ const WM_LOCK_STATE: u32 = WM_APP + 43; // wp is the key, lp is the new toggle s
 const WM_AGENT: u32 = WM_APP + 44; // Claude Code said something (agent::pipe)
 const WM_MIXER: u32 = WM_APP + 45; // the sound sessions have been read
 const WM_FILES: u32 = WM_APP + 46; // files.rs: a worker answers, or the keyboard hook asks for a paste or a copy
+const WM_RAM: u32 = WM_APP + 47; // the processes' memory has been read
 
 // sizes in logical px (width, height)
 const NUB: (f32, f32) = (36.0, 4.0); // at rest
@@ -106,6 +108,7 @@ const G_OUTPUT: &str = "\u{E7F5}";
 const G_SHOT: &str = "\u{E722}";
 const G_TIMER: &str = "\u{E916}";
 const G_FILE: &str = "\u{E8A5}";
+const G_RAM: &str = "\u{E7BA}"; // the warning sign: memory runs short
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Size {
@@ -134,6 +137,9 @@ enum Btn {
     Critter,    // the critter of the open island: to its session's terminal
     File(usize),   // a parked file's row: to the clipboard
     Unfile(usize), // its x
+    Ram,           // the list of what holds the most memory
+    Program(usize), // a row of that list: nothing to click
+    Close(usize),   // its "Close"
     Deny,
     Term,
     Allow,
@@ -367,7 +373,7 @@ mod tests {
                 let (w, h) = (sc(size.0 as i32), sc(size.1 as i32));
                 let b = buttons(w, h, has_media, timer, date_w);
                 // the date is a button only without a player, and only once it has been drawn
-                assert_eq!(b.len(), if has_media { 9 } else if date_w > 0 { 5 } else { 4 });
+                assert_eq!(b.len(), if has_media { 10 } else if date_w > 0 { 6 } else { 5 });
                 assert!(b.iter().all(|(r, _)| r.left >= 0 && r.right <= w && r.top >= 0 && r.bottom <= h && r.left < r.right));
                 for (i, (a, _)) in b.iter().enumerate() {
                     for (c, _) in &b[i + 1..] {
