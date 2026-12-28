@@ -248,7 +248,7 @@ fn apply(a: &mut super::Agent, e: event::Event, now: u64, ask: Option<(u64, std:
         "PermissionRequest" => {
             // shortcut: one card at a time, a second request stays in its terminal; queue them when that gets in the way
             if let (Some((id, reply)), None) = (ask, &a.card) {
-                a.card = Some(Card { id, ask: e, shown: 0, fits: false, reply });
+                a.card = Some(Card { id, ask: e, shown: 0, allowable: false, reply });
                 return true;
             }
         }

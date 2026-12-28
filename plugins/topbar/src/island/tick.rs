@@ -116,6 +116,8 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         };
         if agent::lock().card.is_some() {
             size = Size::Card; // it asks: over everything
+        } else {
+            card::forget();
         }
         let wide = playing && !timer;
         let dot = privacy::place(size);

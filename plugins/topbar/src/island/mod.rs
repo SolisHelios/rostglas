@@ -361,11 +361,14 @@ mod tests {
 
     #[test]
     fn allow_takes_half_of_the_card() {
-        let (w, h) = (sc(card::SIZE.0 as i32), sc(card::SIZE.1 as i32));
-        let [(allow, _), (deny, _), (term, _)] = card::buttons(w, h);
-        assert!(allow.right < deny.left && deny.right < term.left);
-        assert_eq!((allow.left, term.right), (sc(16), w - sc(16)));
-        assert!(allow.right - allow.left >= 2 * (deny.right - deny.left) && deny.right - deny.left == term.right - term.left);
+        for size in [card::SIZE, card::TALLEST] {
+            let (w, h) = (sc(size.0 as i32), sc(size.1 as i32));
+            let [(allow, _), (deny, _), (term, _)] = card::buttons(w, h);
+            assert!(allow.right < deny.left && deny.right < term.left);
+            assert_eq!((allow.left, term.right), (sc(16), w - sc(16)));
+            assert!(allow.right - allow.left >= 2 * (deny.right - deny.left) && deny.right - deny.left == term.right - term.left);
+            assert!(allow.top > 0 && allow.bottom <= h);
+        }
     }
 
     #[test]

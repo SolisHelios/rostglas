@@ -205,6 +205,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             files::message(h, wp);
             0
         }
+        WM_MOUSEWHEEL if card::wheel(wp) => 0, // a card takes the wheel: no volume, no track
         WM_MOUSEMOVE | WM_LBUTTONUP | WM_CAPTURECHANGED | WM_MOUSEWHEEL if mixer::mouse(h, msg, wp, lp) => 0,
         WM_KEYS => {
             if alerting() {

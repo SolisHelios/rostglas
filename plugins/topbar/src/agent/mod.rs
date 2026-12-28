@@ -15,8 +15,8 @@ pub(crate) struct Card {
     pub ask: event::Event,
     /// Tick it appeared on screen (0: not drawn yet). "Allow" works only a moment later.
     pub shown: u64,
-    /// The whole call is on the card: without that there is no "Allow".
-    pub fits: bool,
+    /// The card has its full size and the call is neither deceptive nor too long: without that there is no "Allow".
+    pub allowable: bool,
     pub reply: Sender<&'static str>,
 }
 
@@ -63,7 +63,7 @@ pub(crate) fn visit(now: u64) -> isize {
 /// The click on the card: `allow`, `deny`, or "" for the terminal.
 pub(crate) fn answer(decision: &'static str, now: u64) {
     let mut a = lock();
-    if decision == "allow" && !a.card.as_ref().is_some_and(|c| c.fits && c.shown != 0 && now >= c.shown + ARM_MS) {
+    if decision == "allow" && !a.card.as_ref().is_some_and(|c| c.allowable && c.shown != 0 && now >= c.shown + ARM_MS) {
         return;
     }
     if let Some(c) = a.card.take() {
