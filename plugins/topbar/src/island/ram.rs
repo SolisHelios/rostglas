@@ -150,7 +150,7 @@ fn read() {
 pub(super) unsafe fn take(h: HWND) {
     let Some(mut read) = ANSWER.lock().unwrap().take() else { return };
     if WARN.replace(false) && let Some(p) = read.first() {
-        let low = t!("Мало памяти", "Low on RAM", de: "RAM knapp");
+        let low = t!("Мало памяти", "Low on RAM", de: "RAM knapp", es: "Poca RAM", fr: "RAM presque pleine", uk: "Мало пам’яті", pl: "Mało pamięci RAM", zh: "内存不足", tw: "記憶體不足", ja: "メモリ不足");
         announce(G_RAM, &format!("{low}: {} {}", p.name, amount(p.bytes, winrust_common::numbers::decimal_comma())), 5000);
     }
     // under a "Sure?" the rows stay put: the second click must land on the same program
