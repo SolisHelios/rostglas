@@ -1,5 +1,5 @@
 //! topbar: the island's dot for a server of the user's own, named as `host:port` in `%APPDATA%\topbar-server.txt`:
-//! green when it takes a TCP connection, red when it does not, grey before that is known. Nothing is sent.
+//! blue (green is the camera's) when it takes a TCP connection, red when it does not, grey before that is known. Nothing is sent.
 
 use super::*;
 use std::net::{TcpStream, ToSocketAddrs};
@@ -102,7 +102,7 @@ pub(super) unsafe fn paint(dc: HDC, cx: i32, cy: i32, dot: Dot) {
     let d = sc(6);
     let c = match dot {
         Dot::Unknown => rgb(142, 142, 147),
-        Dot::Up => rgb(48, 209, 88),
+        Dot::Up => rgb(10, 132, 255),
         Dot::Down => rgb(255, 69, 58),
     };
     round_fill(dc, RECT { left: cx - d / 2, top: cy - d / 2, right: cx - d / 2 + d, bottom: cy - d / 2 + d }, c, d as f32);
