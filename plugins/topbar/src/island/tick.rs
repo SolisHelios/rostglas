@@ -6,6 +6,7 @@ use super::*;
 /// Cheap (no drawing, nothing asked of another process but the screen's brightness twice a second), called about
 /// ten times a second.
 pub(super) unsafe fn watch(t: u64) {
+    server::tick();
     let rang = ST.with_borrow_mut(|s| {
         let rang = s.timer_end != 0 && t >= s.timer_end;
         if rang {
@@ -124,6 +125,9 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         let (mut tw, mut th) = dims(size, wide, m.is_some(), music);
         if size == Size::Compact && dot.is_some() {
             tw += privacy::ROOM;
+        }
+        if server::place(size).is_some() {
+            tw += server::ROOM;
         }
         if files::place(size) > 0 {
             tw += files::ROOM;

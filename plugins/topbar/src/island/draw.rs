@@ -256,9 +256,10 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         }
     } else if h > scaled(16) {
         // the camera / microphone dot sits at the right end: the rest lays out in the pill without its room
-        // the number of parked files stands left of it, in room of its own
-        let (dot, parked) = (privacy::shown(), files::shown());
-        let room = if dot.is_some() { privacy::ROOM } else { 0.0 } + if parked > 0 { files::ROOM } else { 0.0 };
+        // the server's dot and the number of parked files stand left of it, each in room of its own
+        let (dot, up, parked) = (privacy::shown(), server::shown(), files::shown());
+        let right = if dot.is_some() { privacy::ROOM } else { 0.0 };
+        let room = right + if up.is_some() { server::ROOM } else { 0.0 } + if parked > 0 { files::ROOM } else { 0.0 };
         let (lw, full, w) = (lw - room, w, w - sc(room as i32));
         if let Some((glyph, line1, level)) = hud {
             // a change: its icon, then a level or a line of text
@@ -319,6 +320,9 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         }
         if let Some(dot) = dot {
             privacy::paint(dc, full - sc(12), mid, dot);
+        }
+        if let Some(up) = up {
+            server::paint(dc, full - sc(12 + right as i32), mid, up);
         }
     }
 
