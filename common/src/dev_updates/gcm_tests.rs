@@ -180,7 +180,7 @@ fn winhttp_redirect_classification_and_auth_stripping() {
 #[test]
 #[ignore]
 fn live_winhttp_download() {
-    let arch = Arch::current().unwrap();
+    let arch = Arch::X64;
     let http = WinHttpClient;
     let build = discover_latest(arch, &http).unwrap();
     println!("DISCOVERED run_number={} run_id={} commit={} artifact={} id={} size={}",

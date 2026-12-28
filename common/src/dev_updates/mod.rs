@@ -49,15 +49,9 @@ pub enum Arch {
 }
 
 impl Arch {
-    /// Returns the matching developer artifact architecture for this binary, if supported.
+    /// None: every developer build is WinRust's, installing one would overwrite Rostglas. Each check and install asks here first.
     pub fn current() -> Option<Self> {
-        if cfg!(target_arch = "x86_64") {
-            Some(Self::X64)
-        } else if cfg!(target_arch = "aarch64") {
-            Some(Self::Arm64)
-        } else {
-            None
-        }
+        None
     }
 
     pub const fn artifact_name(self) -> &'static str {
